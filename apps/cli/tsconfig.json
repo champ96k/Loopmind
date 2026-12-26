@@ -1,0 +1,25 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "dist",
+    "rootDir": "src"
+  },
+  "include": ["src"],
+  "references": [
+    {
+      "path": "../../packages/core"
+    },
+    {
+      "path": "../../packages/procedure-store"
+    },
+    {
+      "path": "../../packages/policy"
+    },
+    {
+      "path": "../../packages/observability"
+    },
+    {
+      "path": "../../packages/adapter-sdk"
+    }
+  ]
+}

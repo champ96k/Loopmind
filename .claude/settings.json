@@ -1,0 +1,13 @@
+
+{
+  "permissions": {
+    "defaultMode": "acceptEdits",
+    "allow": [
+      "Bash(pnpm -v)",
+      "Bash(corepack --version)",
+      "Bash(npm install *)",
+      "Read(//opt/homebrew/Cellar/node@24/24.22.0/lib/node_modules/corepack/dist/**)",
+      "Bash(brew list *)"
+    ]
+  }
+}

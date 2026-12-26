@@ -1,0 +1,56 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "./packages/event-protocol"
+    },
+    {
+      "path": "./packages/core"
+    },
+    {
+      "path": "./packages/adapter-sdk"
+    },
+    {
+      "path": "./packages/adapter-opencode"
+    },
+    {
+      "path": "./packages/adapter-claude-code"
+    },
+    {
+      "path": "./packages/adapter-codex"
+    },
+    {
+      "path": "./packages/adapter-cursor"
+    },
+    {
+      "path": "./packages/trace-store"
+    },
+    {
+      "path": "./packages/procedure-store"
+    },
+    {
+      "path": "./packages/synthesis"
+    },
+    {
+      "path": "./packages/retrieval"
+    },
+    {
+      "path": "./packages/embeddings"
+    },
+    {
+      "path": "./packages/policy"
+    },
+    {
+      "path": "./packages/observability"
+    },
+    {
+      "path": "./apps/cli"
+    },
+    {
+      "path": "./apps/daemon"
+    },
+    {
+      "path": "./apps/mcp-server"
+    }
+  ]
+}

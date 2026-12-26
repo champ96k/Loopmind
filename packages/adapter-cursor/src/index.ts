@@ -1,0 +1,2 @@
+// Cursor provider adapter.
+export {};
