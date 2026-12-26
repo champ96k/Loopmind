@@ -20,6 +20,12 @@
     },
     {
       "path": "../../packages/adapter-sdk"
+    },
+    {
+      "path": "../../packages/adapter-opencode"
+    },
+    {
+      "path": "../../packages/trace-store"
     }
   ]
 }

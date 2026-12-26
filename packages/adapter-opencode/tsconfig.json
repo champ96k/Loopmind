@@ -11,6 +11,12 @@
     },
     {
       "path": "../../packages/event-protocol"
+    },
+    {
+      "path": "../../packages/policy"
+    },
+    {
+      "path": "../../packages/trace-store"
     }
   ]
 }

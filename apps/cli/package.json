@@ -18,6 +18,8 @@
     "@loopmind/procedure-store": "workspace:*",
     "@loopmind/policy": "workspace:*",
     "@loopmind/observability": "workspace:*",
-    "@loopmind/adapter-sdk": "workspace:*"
+    "@loopmind/adapter-sdk": "workspace:*",
+    "@loopmind/adapter-opencode": "workspace:*",
+    "@loopmind/trace-store": "workspace:*"
   }
 }

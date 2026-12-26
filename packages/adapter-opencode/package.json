@@ -5,6 +5,16 @@
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./plugin": {
+      "types": "./dist/plugin.d.ts",
+      "default": "./dist/plugin.js"
+    }
+  },
   "scripts": {
     "build": "tsc -b",
     "typecheck": "tsc -p . --noEmit",
@@ -12,6 +22,9 @@
   },
   "dependencies": {
     "@loopmind/adapter-sdk": "workspace:*",
-    "@loopmind/event-protocol": "workspace:*"
+    "@loopmind/event-protocol": "workspace:*",
+    "@loopmind/policy": "workspace:*",
+    "@loopmind/trace-store": "workspace:*",
+    "@opencode-ai/plugin": "^1.19.6"
   }
 }
