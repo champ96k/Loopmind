@@ -22,6 +22,7 @@
     "@loopmind/adapter-sdk": "workspace:*",
     "@loopmind/adapter-opencode": "workspace:*",
     "@loopmind/trace-store": "workspace:*",
-    "@loopmind/synthesis": "workspace:*"
+    "@loopmind/synthesis": "workspace:*",
+    "@loopmind/dashboard": "workspace:*"
   }
 }

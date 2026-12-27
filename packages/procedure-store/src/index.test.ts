@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Procedure } from "@loopmind/core";
+import type { Procedure, Run } from "@loopmind/core";
 import { ProcedureStore } from "./index.js";
 
 function makeProcedure(overrides: Partial<Procedure> = {}): Procedure {
@@ -73,5 +73,59 @@ describe("ProcedureStore", () => {
     const store2 = await ProcedureStore.open(path);
     expect(store2.getById("p1")?.intent).toBe("test intent");
     store2.close();
+  });
+});
+
+function makeRun(overrides: Partial<Run> = {}): Run {
+  return {
+    id: "r1",
+    scope: { projectId: "proj", repoRoot: "/r" },
+    sessionId: "ses_1",
+    intent: "fix the bug",
+    verificationStatus: "verified",
+    toolCallCount: 3,
+    eventCount: 7,
+    sourceTraceRef: { traceFilePath: "/trace.jsonl", eventIds: ["e1", "e2"] },
+    createdAt: new Date().toISOString(),
+    ...overrides,
+  };
+}
+
+describe("ProcedureStore runs", () => {
+  it("round-trips a run through insertRun and getRunById", async () => {
+    const store = await ProcedureStore.open(":memory:");
+    store.insertRun(makeRun());
+    const found = store.getRunById("r1");
+    expect(found?.intent).toBe("fix the bug");
+    expect(found?.toolCallCount).toBe(3);
+    expect(found?.tokenUsage).toBeUndefined();
+    store.close();
+  });
+
+  it("round-trips optional fields: tokenUsage and promotedProcedureId", async () => {
+    const store = await ProcedureStore.open(":memory:");
+    store.insertRun(
+      makeRun({
+        tokenUsage: { input: 100, output: 20, reasoning: 5, cacheRead: 50, cacheWrite: 0 },
+        promotedProcedureId: "p1",
+        recalledProcedureId: "p0",
+      }),
+    );
+    const found = store.getRunById("r1");
+    expect(found?.tokenUsage).toEqual({ input: 100, output: 20, reasoning: 5, cacheRead: 50, cacheWrite: 0 });
+    expect(found?.promotedProcedureId).toBe("p1");
+    expect(found?.recalledProcedureId).toBe("p0");
+    store.close();
+  });
+
+  it("lists runs scoped to a project and repo, newest first", async () => {
+    const store = await ProcedureStore.open(":memory:");
+    store.insertRun(makeRun({ id: "r1", scope: { projectId: "a", repoRoot: "/a" }, createdAt: "2026-01-01T00:00:00.000Z" }));
+    store.insertRun(makeRun({ id: "r2", scope: { projectId: "a", repoRoot: "/a" }, createdAt: "2026-01-02T00:00:00.000Z" }));
+    store.insertRun(makeRun({ id: "r3", scope: { projectId: "b", repoRoot: "/b" } }));
+
+    const found = store.listRuns("a", "/a");
+    expect(found.map((r) => r.id)).toEqual(["r2", "r1"]);
+    store.close();
   });
 });

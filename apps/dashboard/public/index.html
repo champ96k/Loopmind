@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Loopmind</title>
+<link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+<header>
+  <h1>Loopmind</h1>
+  <nav>
+    <button class="tab active" data-tab="runs">Runs</button>
+    <button class="tab" data-tab="memories">Memories</button>
+  </nav>
+</header>
+
+<main>
+  <section id="runs-view" class="view active">
+    <div class="list-pane">
+      <h2>Recent runs</h2>
+      <ul id="runs-list"></ul>
+    </div>
+    <div class="detail-pane" id="run-detail">
+      <p class="empty">Select a run to see its details.</p>
+    </div>
+  </section>
+
+  <section id="memories-view" class="view">
+    <div class="list-pane">
+      <h2>Memories</h2>
+      <ul id="procedures-list"></ul>
+    </div>
+    <div class="detail-pane" id="procedure-detail">
+      <p class="empty">Select a memory to see its steps.</p>
+    </div>
+  </section>
+</main>
+
+<script src="/app.js"></script>
+</body>
+</html>

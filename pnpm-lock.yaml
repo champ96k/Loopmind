@@ -194,6 +194,9 @@ importers:
       eslint:
         specifier: ^9.17.0
         version: 9.39.5(supports-color@7.2.0)
+      globals:
+        specifier: ^17.15.1
+        version: 17.15.1
       prettier:
         specifier: ^3.4.2
         version: 3.10.3
@@ -218,6 +221,9 @@ importers:
       '@loopmind/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@loopmind/dashboard':
+        specifier: workspace:*
+        version: link:../dashboard
       '@loopmind/event-protocol':
         specifier: workspace:*
         version: link:../../packages/event-protocol
@@ -263,6 +269,15 @@ importers:
       '@loopmind/trace-store':
         specifier: workspace:*
         version: link:../../packages/trace-store
+
+  apps/dashboard:
+    dependencies:
+      '@loopmind/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@loopmind/procedure-store':
+        specifier: workspace:*
+        version: link:../../packages/procedure-store
 
   apps/mcp-server:
     dependencies:
@@ -1669,6 +1684,10 @@ packages:
 
   globals@14.0.0:
     resolution: {integrity: sha512-oahGvuMGQlPw/ivIYBjVSrWAfWLBeku5tpPE2fOPLi+WHffIWbuh2tCjhyQhTBPMf5E9jDEH4FOmTYgYwbKwtQ==}
+    engines: {node: '>=18'}
+
+  globals@17.15.1:
+    resolution: {integrity: sha512-F38EYmQkyFjZRJYF47oJBW7OrGX7bwqDeMJVty5FjcsaP7yxt32w+cx+4unNrLBwfkGTiyDu1S+cHj+/ZL+7gQ==}
     engines: {node: '>=18'}
 
   google-auth-library@10.9.1:
@@ -3960,6 +3979,8 @@ snapshots:
       path-scurry: 2.0.2
 
   globals@14.0.0: {}
+
+  globals@17.15.1: {}
 
   google-auth-library@10.9.1(supports-color@7.2.0):
     dependencies:

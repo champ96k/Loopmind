@@ -1,0 +1,105 @@
+#!/usr/bin/env node
+// Local-only HTTP server exposing a Runs/Memories dashboard over the procedure store.
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { dirname, extname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { ProcedureStore } from "@loopmind/procedure-store";
+
+const STATIC_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "public");
+
+const CONTENT_TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+};
+
+function sendJson(res: import("node:http").ServerResponse, status: number, body: unknown): void {
+  const payload = JSON.stringify(body);
+  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
+  res.end(payload);
+}
+
+async function serveStatic(res: import("node:http").ServerResponse, pathname: string): Promise<void> {
+  const relative = pathname === "/" ? "/index.html" : pathname;
+  const filePath = join(STATIC_DIR, relative);
+  if (!filePath.startsWith(STATIC_DIR)) {
+    res.writeHead(403).end();
+    return;
+  }
+  try {
+    const content = await readFile(filePath);
+    const type = CONTENT_TYPES[extname(filePath)] ?? "application/octet-stream";
+    res.writeHead(200, { "Content-Type": type });
+    res.end(content);
+  } catch {
+    res.writeHead(404).end("Not found");
+  }
+}
+
+export interface DashboardServerOptions {
+  procedureDbPath: string;
+  projectId: string;
+  repoRoot: string;
+  port?: number;
+}
+
+export async function startDashboardServer(options: DashboardServerOptions): Promise<{ url: string; close: () => void }> {
+  const store = await ProcedureStore.open(options.procedureDbPath);
+
+  const server = createServer((req, res) => {
+    const url = new URL(req.url ?? "/", "http://localhost");
+
+    void (async () => {
+      if (url.pathname === "/api/runs") {
+        const runs = store.listRuns(options.projectId, options.repoRoot);
+        sendJson(res, 200, runs);
+        return;
+      }
+
+      const runMatch = url.pathname.match(/^\/api\/runs\/([^/]+)$/);
+      if (runMatch?.[1]) {
+        const run = store.getRunById(runMatch[1]);
+        if (!run) {
+          sendJson(res, 404, { error: "Run not found" });
+          return;
+        }
+        sendJson(res, 200, run);
+        return;
+      }
+
+      if (url.pathname === "/api/procedures") {
+        const procedures = store.listByProject(options.projectId, options.repoRoot);
+        sendJson(res, 200, procedures);
+        return;
+      }
+
+      const procedureMatch = url.pathname.match(/^\/api\/procedures\/([^/]+)$/);
+      if (procedureMatch?.[1]) {
+        const procedure = store.getById(procedureMatch[1]);
+        if (!procedure) {
+          sendJson(res, 404, { error: "Procedure not found" });
+          return;
+        }
+        sendJson(res, 200, procedure);
+        return;
+      }
+
+      await serveStatic(res, url.pathname);
+    })().catch((error: unknown) => {
+      sendJson(res, 500, { error: error instanceof Error ? error.message : String(error) });
+    });
+  });
+
+  await new Promise<void>((resolve) => server.listen(options.port ?? 0, "127.0.0.1", resolve));
+  const address = server.address();
+  const port = typeof address === "object" && address !== null ? address.port : options.port;
+
+  return {
+    url: `http://127.0.0.1:${port}`,
+    close: () => {
+      server.close();
+      store.close();
+    },
+  };
+}

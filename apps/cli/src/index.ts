@@ -10,6 +10,7 @@ import { readTrace } from "@loopmind/trace-store";
 import { ProcedureStore } from "@loopmind/procedure-store";
 import type { Run, RunTokenUsage } from "@loopmind/core";
 import { synthesizeProcedures, type TaskEpisode } from "@loopmind/synthesis";
+import { startDashboardServer } from "@loopmind/dashboard";
 
 const LOOPMIND_DIR = ".loopmind";
 const STATE_FILE = join(LOOPMIND_DIR, "state.json");
@@ -289,6 +290,24 @@ async function cmdTraceShow(root: string): Promise<void> {
   console.log(`\n${events.length} event(s)${skippedLines > 0 ? `, ${skippedLines} skipped line(s)` : ""}`);
 }
 
+async function cmdDashboard(root: string): Promise<void> {
+  const { url, close } = await startDashboardServer({
+    procedureDbPath: join(root, PROCEDURE_DB_FILE),
+    projectId: root,
+    repoRoot: root,
+  });
+  console.log(`Loopmind dashboard running at ${url}`);
+  console.log("Press Ctrl+C to stop.");
+
+  const shutdown = () => {
+    close();
+    process.exit(0);
+  };
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
+  await new Promise(() => {});
+}
+
 const COMMANDS: Record<string, (root: string, ...rest: string[]) => Promise<void>> = {
   init: cmdInit,
   install: cmdInstall,
@@ -302,11 +321,12 @@ const COMMANDS: Record<string, (root: string, ...rest: string[]) => Promise<void
   "procedure list": cmdProcedureList,
   "procedure show": cmdProcedureShow,
   "procedure explain": cmdProcedureExplain,
+  dashboard: cmdDashboard,
 };
 
 const USAGE =
   "Usage: loopmind <init|install|uninstall|status|pause|resume|doctor|trace show|synthesize|" +
-  "procedure list|procedure show <id>|procedure explain <id>>";
+  "procedure list|procedure show <id>|procedure explain <id>|dashboard>";
 
 function resolveCommand(args: string[]): { handler: (root: string, ...rest: string[]) => Promise<void>; rest: string[] } | undefined {
   for (let wordCount = Math.min(args.length, 2); wordCount >= 1; wordCount--) {
