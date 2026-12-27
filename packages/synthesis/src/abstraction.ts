@@ -6,10 +6,19 @@ import type { TaskEpisode } from "./segmentation.js";
 import type { VerificationEvidence } from "./verification.js";
 
 /**
- * Builds steps and intent directly from trace structure: one step per
- * distinct tool call in order, and an intent line derived from the
- * prompt text when present. Never fabricates a path, command, or
- * dependency that isn't literally present in the episode's events.
+ * Builds steps and intent directly from trace structure, and an intent
+ * line derived from the prompt text when present. Never fabricates a
+ * path, command, or dependency that isn't literally present in the
+ * episode's events.
+ *
+ * Steps state the files that needed edits and the verification command
+ * as facts to act on, rather than a literal read-then-edit sequence to
+ * repeat: recalling an imperative "read X, then edit X" step list did
+ * not save tool calls in practice, because the agent still reads a
+ * file's current content before trusting it enough to edit — which is
+ * correct behavior, not something to route around. A flat file list
+ * communicates which files matter without implying their content is
+ * already known.
  */
 export function abstractToProcedure(
   episode: TaskEpisode,
@@ -57,19 +66,36 @@ export function abstractToProcedure(
   };
 }
 
+const EDIT_TOOL_NAMES = new Set(["edit", "write", "patch"]);
+
+/**
+ * States files-to-edit and shell commands as facts, not a sequence to
+ * replay. Read-only tool calls on a file are not listed as steps: the
+ * agent re-reads a file before editing it regardless, so naming the read
+ * step added no information the agent would act on differently.
+ */
 function buildSteps(events: AgentEvent[]): string[] {
-  const steps: string[] = [];
+  const editedFiles = new Set<string>();
+  const commands = new Set<string>();
+
   for (const event of events) {
     if (event.eventType !== "tool_call") continue;
     const file = typeof event.payload.file === "string" ? event.payload.file : undefined;
     const command = event.arguments && typeof event.arguments.command === "string" ? event.arguments.command : undefined;
+
     if (command !== undefined) {
-      steps.push(`Run \`${command}\`.`);
-    } else if (file !== undefined) {
-      steps.push(`Use ${event.toolName ?? "a tool"} on ${file}.`);
-    } else {
-      steps.push(`Use ${event.toolName ?? "a tool"}.`);
+      commands.add(command);
+    } else if (file !== undefined && event.toolName !== undefined && EDIT_TOOL_NAMES.has(event.toolName)) {
+      editedFiles.add(file);
     }
+  }
+
+  const steps: string[] = [];
+  if (editedFiles.size > 0) {
+    steps.push(`Files that need changes: ${[...editedFiles].join(", ")}.`);
+  }
+  for (const command of commands) {
+    steps.push(`Run \`${command}\`.`);
   }
   return steps;
 }

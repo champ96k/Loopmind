@@ -61,6 +61,34 @@ describe("abstractToProcedure", () => {
     expect(procedure?.lifecycleState).toBe("verified");
   });
 
+  it("states edited files as a single fact line instead of one step per read", () => {
+    const events: AgentEvent[] = [
+      event({ eventId: "e1", eventType: "prompt", payload: { text: "Add a field" } }),
+      event({ eventId: "e2", eventType: "tool_call", toolName: "read", payload: { file: "a.ts" } }),
+      event({ eventId: "e3", eventType: "tool_result", toolName: "read", resultStatus: "success", payload: { file: "a.ts" } }),
+      event({ eventId: "e4", eventType: "tool_call", toolName: "edit", payload: { file: "a.ts" } }),
+      event({ eventId: "e5", eventType: "tool_result", toolName: "edit", resultStatus: "success", payload: { file: "a.ts" } }),
+      event({ eventId: "e6", eventType: "tool_call", toolName: "read", payload: { file: "b.ts" } }),
+      event({ eventId: "e7", eventType: "tool_result", toolName: "read", resultStatus: "success", payload: { file: "b.ts" } }),
+      event({ eventId: "e8", eventType: "tool_call", toolName: "edit", payload: { file: "b.ts" } }),
+      event({ eventId: "e9", eventType: "tool_result", toolName: "edit", resultStatus: "success", payload: { file: "b.ts" } }),
+      event({
+        eventId: "e10",
+        eventType: "tool_call",
+        toolName: "bash",
+        arguments: { command: "pnpm test a.ts b.ts" },
+        payload: { file: "a.ts" },
+      }),
+      event({ eventId: "e11", eventType: "tool_result", toolName: "bash", resultStatus: "success", exitCode: 0, payload: { file: "a.ts" } }),
+    ];
+    const ep: TaskEpisode = { sessionId: "s1", events };
+    const verification = classifyVerification(ep);
+    expect(verification.status).toBe("verified");
+
+    const procedure = abstractToProcedure(ep, verification, SCOPE, "/trace.jsonl");
+    expect(procedure?.steps).toEqual(["Files that need changes: a.ts, b.ts.", "Run `pnpm test a.ts b.ts`."]);
+  });
+
   it("produces the same intentHash for the same intent text", () => {
     const events: AgentEvent[] = [
       event({ eventId: "e1", eventType: "prompt", payload: { text: "Same intent" } }),
