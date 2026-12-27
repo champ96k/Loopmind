@@ -1,7 +1,8 @@
 // OpenCode provider adapter.
 import { randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { AdapterCapabilities, AdapterHealth, AgentAdapter } from "@loopmind/adapter-sdk";
 import {
   AGENT_EVENT_SCHEMA_VERSION,
@@ -9,12 +10,15 @@ import {
   type AgentEvent,
 } from "@loopmind/event-protocol";
 
-// OpenCode resolves plugin specifiers as node module imports; this must
-// match a subpath exported by this package's package.json.
-const PLUGIN_SPECIFIER = "@loopmind/adapter-opencode/plugin";
+// OpenCode 2's `plugins` config entries only support bare npm package
+// names (which it tries to `npm install` from the public registry) or
+// local directory paths; it does not support package subpath specifiers,
+// and this package isn't published, so install() must write this
+// package's own absolute directory path.
+const PACKAGE_ROOT = dirname(fileURLToPath(import.meta.url));
 
 interface OpencodeConfig {
-  plugin?: Array<string | [string, Record<string, unknown>]>;
+  plugins?: string[];
   [key: string]: unknown;
 }
 
@@ -31,9 +35,9 @@ async function readConfig(repoRoot: string): Promise<OpencodeConfig | null> {
   }
 }
 
-function hasPluginEntry(plugins: OpencodeConfig["plugin"]): boolean {
+function hasPluginEntry(plugins: OpencodeConfig["plugins"]): boolean {
   if (!plugins) return false;
-  return plugins.some((entry) => (typeof entry === "string" ? entry : entry[0]) === PLUGIN_SPECIFIER);
+  return plugins.some((entry) => entry === PACKAGE_ROOT);
 }
 
 export class OpencodeAdapter implements AgentAdapter {
@@ -47,21 +51,19 @@ export class OpencodeAdapter implements AgentAdapter {
   async install(): Promise<void> {
     const root = process.cwd();
     const config = (await readConfig(root)) ?? {};
-    const plugins = config.plugin ?? [];
+    const plugins = config.plugins ?? [];
     if (!hasPluginEntry(plugins)) {
-      plugins.push(PLUGIN_SPECIFIER);
+      plugins.push(PACKAGE_ROOT);
     }
-    config.plugin = plugins;
+    config.plugins = plugins;
     await writeFile(configPath(root), JSON.stringify(config, null, 2));
   }
 
   async uninstall(): Promise<void> {
     const root = process.cwd();
     const config = await readConfig(root);
-    if (!config?.plugin) return;
-    config.plugin = config.plugin.filter(
-      (entry) => (typeof entry === "string" ? entry : entry[0]) !== PLUGIN_SPECIFIER,
-    );
+    if (!config?.plugins) return;
+    config.plugins = config.plugins.filter((entry) => entry !== PACKAGE_ROOT);
     await writeFile(configPath(root), JSON.stringify(config, null, 2));
   }
 
@@ -108,23 +110,28 @@ export class OpencodeAdapter implements AgentAdapter {
       case "tool.execute.before": {
         const props = raw.properties as Record<string, unknown> | undefined;
         if (!props || typeof props.sessionID !== "string" || typeof props.tool !== "string") return null;
+        const toolInput =
+          typeof props.input === "object" && props.input !== null ? (props.input as Record<string, unknown>) : undefined;
+        const file = toolInput ? extractFilePath(toolInput) : undefined;
         return {
           ...base,
           sessionId: props.sessionID,
           eventType: "tool_call",
           toolName: props.tool,
-          payload: raw,
+          ...(toolInput ? { arguments: toolInput } : {}),
+          payload: file ? { ...raw, file } : raw,
         };
       }
       case "tool.execute.after": {
         const props = raw.properties as Record<string, unknown> | undefined;
         if (!props || typeof props.sessionID !== "string" || typeof props.tool !== "string") return null;
+        const resultStatus = props.status === "error" ? "error" : props.status === "completed" ? "success" : "unknown";
         return {
           ...base,
           sessionId: props.sessionID,
           eventType: "tool_result",
           toolName: props.tool,
-          resultStatus: "success",
+          resultStatus,
           payload: raw,
         };
       }
@@ -144,7 +151,7 @@ export class OpencodeAdapter implements AgentAdapter {
     if (!config) {
       warnings.push("opencode.jsonc not found in project root");
     }
-    const installed = config !== null && hasPluginEntry(config.plugin);
+    const installed = config !== null && hasPluginEntry(config.plugins);
     if (config !== null && !installed) {
       warnings.push("Loopmind plugin entry missing from opencode.jsonc");
     }
@@ -160,4 +167,14 @@ function extractSessionId(raw: Record<string, unknown>, path: string): string | 
     node = (node as Record<string, unknown>)[part];
   }
   return typeof node === "string" ? node : null;
+}
+
+const FILE_PATH_KEYS = ["path", "filePath", "file"];
+
+function extractFilePath(toolInput: Record<string, unknown>): string | undefined {
+  for (const key of FILE_PATH_KEYS) {
+    const value = toolInput[key];
+    if (typeof value === "string") return value;
+  }
+  return undefined;
 }

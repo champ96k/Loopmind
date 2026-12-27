@@ -13,6 +13,10 @@
     "./plugin": {
       "types": "./dist/plugin.d.ts",
       "default": "./dist/plugin.js"
+    },
+    "./server": {
+      "types": "./dist/plugin.d.ts",
+      "default": "./dist/plugin.js"
     }
   },
   "scripts": {
@@ -25,6 +29,6 @@
     "@loopmind/event-protocol": "workspace:*",
     "@loopmind/policy": "workspace:*",
     "@loopmind/trace-store": "workspace:*",
-    "@opencode-ai/plugin": "^1.19.6"
+    "@opencode/plugin": "^2.6.7"
   }
 }

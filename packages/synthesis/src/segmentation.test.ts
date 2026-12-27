@@ -1,0 +1,100 @@
+import { describe, expect, it } from "vitest";
+import type { AgentEvent } from "@loopmind/event-protocol";
+import { segmentIntoTaskEpisodes } from "./segmentation.js";
+
+function event(overrides: Partial<AgentEvent> & Pick<AgentEvent, "eventId" | "sessionId" | "eventType">): AgentEvent {
+  return {
+    schemaVersion: 1,
+    provider: "opencode",
+    projectId: "",
+    repoRoot: "/x",
+    timestamp: "2026-12-27T00:00:00.000Z",
+    payload: {},
+    capturePolicyVersion: 1,
+    ...overrides,
+  };
+}
+
+describe("segmentIntoTaskEpisodes", () => {
+  it("splits on session boundaries", () => {
+    const events = [
+      event({ eventId: "e1", sessionId: "s1", eventType: "session_start" }),
+      event({ eventId: "e2", sessionId: "s1", eventType: "tool_call" }),
+      event({ eventId: "e3", sessionId: "s2", eventType: "session_start" }),
+      event({ eventId: "e4", sessionId: "s2", eventType: "tool_call" }),
+    ];
+
+    const episodes = segmentIntoTaskEpisodes(events);
+    expect(episodes).toHaveLength(2);
+    expect(episodes[0]?.events.map((e) => e.eventId)).toEqual(["e1", "e2"]);
+    expect(episodes[1]?.events.map((e) => e.eventId)).toEqual(["e3", "e4"]);
+  });
+
+  it("opens a new episode at a prompt that follows activity", () => {
+    const events = [
+      event({ eventId: "e1", sessionId: "s1", eventType: "session_start" }),
+      event({ eventId: "e2", sessionId: "s1", eventType: "prompt" }),
+      event({ eventId: "e3", sessionId: "s1", eventType: "tool_call" }),
+      event({ eventId: "e4", sessionId: "s1", eventType: "prompt" }),
+      event({ eventId: "e5", sessionId: "s1", eventType: "tool_call" }),
+    ];
+
+    const episodes = segmentIntoTaskEpisodes(events);
+    expect(episodes).toHaveLength(2);
+    expect(episodes[0]?.events.map((e) => e.eventId)).toEqual(["e1", "e2", "e3"]);
+    expect(episodes[1]?.events.map((e) => e.eventId)).toEqual(["e4", "e5"]);
+  });
+
+  it("collapses consecutive prompts with no intervening activity into one episode", () => {
+    const events = [
+      event({ eventId: "e1", sessionId: "s1", eventType: "session_start" }),
+      event({ eventId: "e2", sessionId: "s1", eventType: "prompt" }),
+      event({ eventId: "e3", sessionId: "s1", eventType: "prompt" }),
+      event({ eventId: "e4", sessionId: "s1", eventType: "tool_call" }),
+    ];
+
+    const episodes = segmentIntoTaskEpisodes(events);
+    expect(episodes).toHaveLength(1);
+    expect(episodes[0]?.events.map((e) => e.eventId)).toEqual(["e1", "e2", "e3", "e4"]);
+  });
+
+  it("merges a verification-only follow-up prompt back into the episode that touched its files", () => {
+    const events = [
+      event({ eventId: "e1", sessionId: "s1", eventType: "session_start" }),
+      event({ eventId: "e2", sessionId: "s1", eventType: "prompt" }),
+      event({ eventId: "e3", sessionId: "s1", eventType: "tool_call", payload: { file: "src/a.ts" } }),
+      event({ eventId: "e4", sessionId: "s1", eventType: "prompt" }),
+      event({ eventId: "e5", sessionId: "s1", eventType: "tool_call", toolName: "shell" }),
+    ];
+
+    const episodes = segmentIntoTaskEpisodes(events);
+    expect(episodes).toHaveLength(1);
+    expect(episodes[0]?.events.map((e) => e.eventId)).toEqual(["e1", "e2", "e3", "e4", "e5"]);
+  });
+
+  it("does not merge a follow-up prompt that touches a new, different file", () => {
+    const events = [
+      event({ eventId: "e1", sessionId: "s1", eventType: "session_start" }),
+      event({ eventId: "e2", sessionId: "s1", eventType: "prompt" }),
+      event({ eventId: "e3", sessionId: "s1", eventType: "tool_call", payload: { file: "src/a.ts" } }),
+      event({ eventId: "e4", sessionId: "s1", eventType: "prompt" }),
+      event({ eventId: "e5", sessionId: "s1", eventType: "tool_call", payload: { file: "src/b.ts" } }),
+    ];
+
+    const episodes = segmentIntoTaskEpisodes(events);
+    expect(episodes).toHaveLength(2);
+    expect(episodes[1]?.events.map((e) => e.eventId)).toEqual(["e4", "e5"]);
+  });
+
+  it("does not merge across a session boundary even with matching files", () => {
+    const events = [
+      event({ eventId: "e1", sessionId: "s1", eventType: "session_start" }),
+      event({ eventId: "e2", sessionId: "s1", eventType: "tool_call", payload: { file: "src/a.ts" } }),
+      event({ eventId: "e3", sessionId: "s2", eventType: "session_start" }),
+      event({ eventId: "e4", sessionId: "s2", eventType: "tool_call" }),
+    ];
+
+    const episodes = segmentIntoTaskEpisodes(events);
+    expect(episodes).toHaveLength(2);
+  });
+});

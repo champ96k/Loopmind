@@ -5,10 +5,13 @@ import { join } from "node:path";
 import { OpencodeAdapter } from "@loopmind/adapter-opencode";
 import type { AgentAdapter } from "@loopmind/adapter-sdk";
 import { readTrace } from "@loopmind/trace-store";
+import { ProcedureStore } from "@loopmind/procedure-store";
+import { synthesizeProcedures } from "@loopmind/synthesis";
 
 const LOOPMIND_DIR = ".loopmind";
 const STATE_FILE = join(LOOPMIND_DIR, "state.json");
 const TRACE_FILE = join(LOOPMIND_DIR, "traces", "current.jsonl");
+const PROCEDURE_DB_FILE = join(LOOPMIND_DIR, "procedures.db");
 
 interface State {
   initialized: boolean;
@@ -141,6 +144,107 @@ async function cmdDoctor(root: string): Promise<void> {
   }
 }
 
+async function cmdSynthesize(root: string): Promise<void> {
+  const tracePath = join(root, TRACE_FILE);
+  const { events } = await readTrace(tracePath);
+  if (events.length === 0) {
+    console.log("No trace events to synthesize from.");
+    return;
+  }
+
+  const results = synthesizeProcedures(events, { projectId: root, repoRoot: root }, tracePath);
+  const store = await ProcedureStore.open(join(root, PROCEDURE_DB_FILE));
+  try {
+    let promoted = 0;
+    for (const result of results) {
+      if (result.procedure) {
+        store.insert(result.procedure);
+        promoted++;
+      }
+    }
+    console.log(
+      `${results.length} episode(s) segmented: ` +
+        `${results.filter((r) => r.verification.status === "verified").length} verified, ` +
+        `${results.filter((r) => r.verification.status === "partially_verified").length} partially verified, ` +
+        `${results.filter((r) => r.verification.status === "unverified").length} unverified.`,
+    );
+    console.log(`${promoted} procedure(s) promoted to the store.`);
+  } finally {
+    store.close();
+  }
+}
+
+async function cmdProcedureList(root: string): Promise<void> {
+  const store = await ProcedureStore.open(join(root, PROCEDURE_DB_FILE));
+  try {
+    const procedures = store.list();
+    if (procedures.length === 0) {
+      console.log("No procedures stored yet. Run `loopmind synthesize` after recording a trace.");
+      return;
+    }
+    for (const procedure of procedures) {
+      console.log(`${procedure.id}  [${procedure.lifecycleState}]  ${procedure.intent}`);
+    }
+  } finally {
+    store.close();
+  }
+}
+
+async function cmdProcedureShow(root: string, id?: string): Promise<void> {
+  if (!id) {
+    console.error("Usage: loopmind procedure show <id>");
+    process.exitCode = 1;
+    return;
+  }
+  const store = await ProcedureStore.open(join(root, PROCEDURE_DB_FILE));
+  try {
+    const procedure = store.getById(id);
+    if (!procedure) {
+      console.error(`No procedure found with id ${id}.`);
+      process.exitCode = 1;
+      return;
+    }
+    console.log(`Intent: ${procedure.intent}`);
+    console.log(`State: ${procedure.lifecycleState} (version ${procedure.version})`);
+    console.log("Steps:");
+    procedure.steps.forEach((step, index) => console.log(`  ${index + 1}. ${step}`));
+    console.log(`Verification: ${procedure.verification.command} (exit ${procedure.verification.exitCode})`);
+    if (procedure.filesTouched.length > 0) console.log(`Files touched: ${procedure.filesTouched.join(", ")}`);
+  } finally {
+    store.close();
+  }
+}
+
+async function cmdProcedureExplain(root: string, id?: string): Promise<void> {
+  if (!id) {
+    console.error("Usage: loopmind procedure explain <id>");
+    process.exitCode = 1;
+    return;
+  }
+  const store = await ProcedureStore.open(join(root, PROCEDURE_DB_FILE));
+  try {
+    const procedure = store.getById(id);
+    if (!procedure) {
+      console.error(`No procedure found with id ${id}.`);
+      process.exitCode = 1;
+      return;
+    }
+    console.log(`Procedure ${procedure.id} was created ${procedure.createdAt}.`);
+    console.log(
+      `It was promoted because verification command \`${procedure.verification.command}\` succeeded ` +
+        `(exit ${procedure.verification.exitCode})${
+          procedure.verification.relevanceChecked ? ", and the command plausibly covered the changed files." : "."
+        }`,
+    );
+    console.log(`Confidence: ${procedure.trust.confidence}.`);
+    for (const ref of procedure.sourceTraceRefs) {
+      console.log(`Source trace: ${ref.traceFilePath} (${ref.eventIds.length} event(s)).`);
+    }
+  } finally {
+    store.close();
+  }
+}
+
 async function cmdTraceShow(root: string): Promise<void> {
   const { events, skippedLines } = await readTrace(join(root, TRACE_FILE));
   for (const event of events) {
@@ -149,7 +253,7 @@ async function cmdTraceShow(root: string): Promise<void> {
   console.log(`\n${events.length} event(s)${skippedLines > 0 ? `, ${skippedLines} skipped line(s)` : ""}`);
 }
 
-const COMMANDS: Record<string, (root: string) => Promise<void>> = {
+const COMMANDS: Record<string, (root: string, ...rest: string[]) => Promise<void>> = {
   init: cmdInit,
   install: cmdInstall,
   uninstall: cmdUninstall,
@@ -158,20 +262,36 @@ const COMMANDS: Record<string, (root: string) => Promise<void>> = {
   resume: cmdResume,
   doctor: cmdDoctor,
   "trace show": cmdTraceShow,
+  synthesize: cmdSynthesize,
+  "procedure list": cmdProcedureList,
+  "procedure show": cmdProcedureShow,
+  "procedure explain": cmdProcedureExplain,
 };
+
+const USAGE =
+  "Usage: loopmind <init|install|uninstall|status|pause|resume|doctor|trace show|synthesize|" +
+  "procedure list|procedure show <id>|procedure explain <id>>";
+
+function resolveCommand(args: string[]): { handler: (root: string, ...rest: string[]) => Promise<void>; rest: string[] } | undefined {
+  for (let wordCount = Math.min(args.length, 2); wordCount >= 1; wordCount--) {
+    const candidate = args.slice(0, wordCount).join(" ");
+    const handler = COMMANDS[candidate];
+    if (handler) return { handler, rest: args.slice(wordCount) };
+  }
+  return undefined;
+}
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
-  const command = args.join(" ") in COMMANDS ? args.join(" ") : args[0];
-  const handler = command ? COMMANDS[command] : undefined;
+  const resolved = resolveCommand(args);
 
-  if (!handler) {
-    console.log("Usage: loopmind <init|install|uninstall|status|pause|resume|doctor|trace show>");
+  if (!resolved) {
+    console.log(USAGE);
     process.exitCode = 1;
     return;
   }
 
-  await handler(process.cwd());
+  await resolved.handler(process.cwd(), ...resolved.rest);
 }
 
 main().catch((error: unknown) => {

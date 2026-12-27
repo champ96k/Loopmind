@@ -12,9 +12,9 @@
  
 Max three items. If there are more than three, you are not focused.
  
-- [ ] SQLite procedure store + migrations (`procedure-store`)
-- [ ] Task segmentation (`synthesis`)
-- [ ] Verification classifier: verified / partially verified / unverified (`synthesis`)
+- [ ] Get a real cold-vs-warm recall comparison on a non-trivial, multi-file task (the last two attempts were either too trivial to show a difference, or blocked by a synthesis bug now partially fixed — see blocker #6)
+- [ ] Run Loopmind daily on a real project to build a real trace corpus, then measure median procedure size and recall's effect on turns
+- [ ] Extend `extractFilePath`/verification-command recognition for other tool shapes as more real adapters/providers are used (currently only exercised against OpenCode 2's `read`/`edit`/`shell` tools)
  
 ---
  
@@ -27,7 +27,7 @@ The only numbers that decide whether a phase is done. Blank means not measured. 
 | Token reduction, high-exploration repeat tasks | 70–80% | — | | | |
 | Token reduction, full benchmark set | 45–55% | — | | | |
 | Pass rate vs no-memory baseline | equal or better | never below | | | gate, not a metric |
-| Turns per completed task | −30% | — | | | |
+| Turns per completed task | −30% | — | 0% on first test (7 vs 7 tool-call events) | 2026-12-27 | `calculator_demo`, single-file doc-comment-plus-verify task; see note below |
 | Recall latency p95 | < 60 ms | < 150 ms | | | warm, model resident |
 | Recall latency p99 | — | < 150 ms | | | |
 | Hook overhead p95 (warm) | < 5 ms | < 20 ms | | | |
@@ -38,6 +38,8 @@ The only numbers that decide whether a phase is done. Blank means not measured. 
 | Install to first trace | < 60 s | — | | | |
  
 **Note on the headline goal:** the PRD's full-set 70–80% is not reachable with a 50/30/20 task mix — the weighted ceiling is around 55%. The two-row split above is the corrected version. Update the PRD to match before Phase 2 measurement.
+
+**Note on the first recall test (2026-12-27):** ran the same task class (read one file, add a doc comment, verify with `flutter analyze <file>`) twice in `calculator_demo` — once cold, once with a relevant procedure's steps pasted into the prompt. Both took exactly 7 trace events (1 prompt, 1 read+result, 1 edit+result, 1 verify+result). No measurable benefit on this task class. Likely explanation, not yet confirmed: a single well-named target file with an unambiguous location has no exploration cost to cut — the PRD's own illustrative example (locating scattered auth/token-refresh logic across multiple files) is a task class with real search cost, this wasn't. Next test should target a multi-file, non-obvious-location task class before concluding anything about whether recall helps in general.
  
 ---
  
@@ -53,7 +55,7 @@ Revised estimate: 3–4 weeks of evenings, not one weekend. Then one week of dai
  
 **Deliverables**
 - [x] CLI skeleton: `init`, `install`, `status`, `pause`, `resume`, `uninstall`, plus `doctor` and `trace show` — `apps/cli`
-- [x] First adapter (detection, normalization, idempotent install, clean uninstall, health check) — OpenCode, `packages/adapter-opencode`; plugin wired to real `@opencode-ai/plugin` Hooks (`event`, `chat.message`, `tool.execute.before/after`) in `plugin.ts`, but not yet exercised against a live OpenCode session, and the plugin specifier isn't resolvable outside this monorepo until published/linked
+- [x] First adapter (detection, normalization, idempotent install, clean uninstall, health check) — OpenCode, `packages/adapter-opencode`. **Now exercised against a live OpenCode 2.6.7 session** (`calculator_demo`, a real Flutter project) and confirmed working end-to-end: capture → `loopmind synthesize` → a real `verified` procedure promoted to the store. Required a full rewrite of `plugin.ts` from the old `@opencode-ai/plugin` v1 `Hooks` object API to the real OpenCode 2 `@opencode/plugin` `Plugin.define({ id, setup(ctx) })` contract (`ctx.session.hook`, `ctx.tool.hook`, `ctx.event.subscribe`) — the v1 API was silently inert on this OpenCode version with zero error output, which is why "built but unexercised" in the previous note was hiding a real incompatibility, not just an untested path. Also fixed three normalization bugs only visible against a real trace: `tool.execute.after`'s `resultStatus` was hardcoded to `"success"` regardless of actual outcome; `tool.execute.before` never captured the tool's actual input (command text, file path), so `arguments` was always empty; and `payload.file` was never populated by any adapter despite the whole synthesis layer (relevance check, pruning, abstraction) depending on it — see decision log entry below for the full post-mortem
 - [x] Universal event schema, versioned
 - [x] Append-only JSONL recorder (size limits, partial-write handling, dedupe) — `packages/trace-store`; manually verified: dedupe by eventId, malformed/partial lines skipped on read, oversized events rejected
 - [x] Trace viewer — `loopmind trace show` (minimal; lists events chronologically)
@@ -79,24 +81,26 @@ Revised estimate: 3–4 weeks of evenings, not one weekend. Then one week of dai
 ### Phase 1 — Synthesis and manual recall
  
 **Deliverables**
-- [ ] Task segmentation
-- [ ] Verification classifier (verified / partially verified / unverified)
-- [ ] **Verifier-relevance check** — does the passing test actually cover the change?
-- [ ] Conservative pruning
-- [ ] Procedure abstraction (no invented paths, commands or deps)
-- [ ] SQLite store + migrations
-- [ ] Procedure inspection CLI
-- [ ] Manual MCP recall (`loopmind_recall`)
-- [ ] **Evaluation harness: 30 tasks, frozen, each with an untouchable verifier**
+- [x] Task segmentation — `packages/synthesis/src/segmentation.ts`; splits on session boundaries and on prompts that follow activity, collapses empty consecutive prompts, biased toward over-splitting per PRD ("preserve uncertain boundaries")
+- [x] Verification classifier (verified / partially verified / unverified) — `packages/synthesis/src/verification.ts`; recognizes test/build/lint/typecheck command text and tool_result/verification outcomes, never infers a command or exit status that isn't literally present in the trace
+- [x] **Verifier-relevance check** — `classifyVerification`'s `relevanceChecked` field: only true when the verification command text references a file the episode actually touched; only `relevanceChecked` episodes are promoted to `verified` (vs. `partially_verified`)
+- [x] Conservative pruning — `packages/synthesis/src/pruning.ts`; drops only failed tool_call/tool_result pairs whose file is never referenced again, keeps all successful and ambiguous actions
+- [x] Procedure abstraction (no invented paths, commands or deps) — `packages/synthesis/src/abstraction.ts`; **deterministic, not model-based** (explicit decision, see decision log) — steps/intent/files/deps are built directly from trace event fields, never from inference
+- [x] SQLite store + migrations — `packages/procedure-store`; `node:sqlite` (`DatabaseSync`), forward-only migration runner keyed on `PRAGMA user_version`, CRUD + atomic `supersede()`
+- [x] Procedure inspection CLI — `loopmind synthesize`, `loopmind procedure list/show/explain` in `apps/cli`
+- [x] Manual MCP recall (`loopmind_recall`) — `apps/mcp-server`, real `@modelcontextprotocol/sdk` stdio server; exact intent-hash match then lexical token-overlap fallback scoped to project+repo, returns nothing below threshold rather than guessing
+- [x] **Evaluation harness: frozen tasks, each with an untouchable verifier** — `tests/benchmark`; mechanism built and working (`pnpm benchmark`), but seeded with only 3 tasks derived from this repo's own code, not the PRD's 30 — see note below
  
 **Exit criteria**
-- [ ] Procedures are traceable to their evidence
-- [ ] Median procedure under 300 tokens
-- [ ] Manual recall measurably reduces turns or tool calls
-- [ ] Pass rate does not regress
-- [ ] Synthesis cost and break-even repeat count reported
-- [ ] Can explain why any given procedure was created
+- [x] Procedures are traceable to their evidence — `sourceTraceRefs` (trace file + event IDs) stored and surfaced by `procedure explain`
+- [ ] Median procedure under 300 tokens *(not measured — only synthetic/manual test procedures exist so far, no real corpus to take a median over)*
+- [ ] Manual recall measurably reduces turns or tool calls *(not measured — no real daily usage yet; `recallProcedure` is unit-tested for correctness, not for its effect on task turns)*
+- [ ] Pass rate does not regress *(not applicable yet — no baseline-vs-with-procedures comparison has been run)*
+- [ ] Synthesis cost and break-even repeat count reported *(not formally reported; note: deterministic abstraction means synthesis has no per-run LLM cost, unlike the PRD's model-based abstraction, so break-even math changes — revisit if abstraction later moves to a model call)*
+- [x] Can explain why any given procedure was created — `loopmind procedure explain <id>`
  
+**Note (2026-12-27):** deliverables above are code-complete and unit-tested (25 passing tests, clean typecheck/lint/build), verified end-to-end against a hand-built synthetic trace (segmentation → verification → pruning → abstraction → store → CLI → MCP recall all exercised manually, see session log). The three unmeasured exit criteria require a real trace corpus from daily use, which does not exist yet — do not tick them on assumption the way Phase 0 did; they need actual numbers.
+
 > If manual recall does not help, fix the abstraction before building injection.
  
 ### Phase 2 — Automatic retrieval and injection
@@ -177,7 +181,7 @@ Only things actively blocking the current phase. Move resolved ones to the decis
  
 | # | Blocker | Since | Owner | Next action |
 | --- | --- | --- | --- | --- |
-| 3 | Injected procedure format unspecified | 2026-12-27 | | Write one literal ~300-token example |
+| 6 | Segmentation's same-session follow-up merge (fixed 2026-12-27, see decision log) only helps within one OpenCode session. A verification command run as a *separate* `opencode run`/session (a new `sessionId`) still can't be linked back to the episode whose files it verifies, since merging across sessions risks conflating genuinely unrelated work | 2026-12-27 | | Needs a deliberate design for session-spanning linkage (e.g. an explicit "this verifies episode X" signal, or a time-window + file-overlap heuristic with its own conservatism rules) rather than extending the same-session merge rule naively |
  
 ---
  
@@ -195,6 +199,11 @@ Append only. Never rewrite a row — supersede it with a new one.
 | 2026-12-27 | Goal restated per task class | Full-set 70–80% is arithmetically unreachable at 50/30/20 | Benchmark mix changes |
 | 2026-12-27 | Local-only mode; pause cloud synthesis for now | PRD §10.2/§11.4 contradiction resolved in favor of local-first, no server to run | Team sharing validated (Phase 5) |
 | 2026-12-27 | OpenCode is the first adapter | Matches PRD's listed first implementation target; OpenCode is installed locally with a real plugin API (`tool.execute.before/after`, `session.created/deleted/error`, `chat.message`) to normalize against | Daily-driver usage shows a different agent is used more |
+| 2026-12-27 | Procedure abstraction is deterministic (trace-structure-based), not a background model call | No LLM SDK/API key configured in this repo yet; deterministic abstraction trivially satisfies "must not invent paths/commands/deps" since nothing is inferred, and is fully unit-testable; also removes the per-synthesis LLM cost the PRD's break-even math assumed | A model call is added for more natural-language intent/step text, or determinism proves too literal to be useful guidance |
+| 2026-12-27 | Phase 1 evaluation harness seeded with 3 tasks, not the PRD's 30 | Fabricating 30 realistic tasks with real verifiers would be invented benchmark data, same problem the PRD warns against for procedures; the 3 seed tasks are genuine checks derived from this repo's own code (typecheck, synthesis tests, procedure-store tests) | A real trace corpus from daily use surfaces genuine recurring task patterns to grow the set from |
+| 2026-12-27 | `adapter-opencode` migrated from `@opencode-ai/plugin` v1 (`Hooks` object, `plugin` config key) to `@opencode/plugin` v2.6.7 (`Plugin.define({id, setup(ctx)})`, `plugins` config key) | First live test against a real OpenCode install (upgraded mid-session from 1.19.6 to 2.6.7) showed the v1-shaped plugin loads config correctly (`opencode debug config` saw it) but its hooks never fire — no error, no log line, totally silent. Root cause was version drift: the installed OpenCode major version's plugin runtime had moved on. Also found and fixed: OpenCode's `plugins` array only accepts bare npm names (which it tries to `npm install` from the public registry — fails 404 for unpublished scoped packages) or literal local directory paths; subpath specifiers (`pkg/subpath`) are not supported, and `package.json` `exports` conditions are not consulted for local-directory plugins — only a literal `server` (else `index`) file at the package root. Lastly, `opencode serve --service` is a long-lived background daemon that caches plugin resolution; killing it is required to pick up a rebuilt plugin | OpenCode ships a v3 plugin API, or this stops being the first/only supported adapter |
+| 2026-12-27 | Three `adapter-opencode` normalization bugs fixed after live-session testing exposed them | `tool.execute.after`'s `resultStatus` was hardcoded `"success"` (OpenCode 1's hook had no real status field to read; OpenCode 2's does: `status: "completed" \| "error"`), `tool.execute.before` never forwarded the tool's actual `input` into `AgentEvent.arguments` (so the verification classifier could never recognize a command), and no adapter ever populated `AgentEvent.payload.file` despite the synthesis layer's relevance check, pruning, and abstraction all reading it — meaning file-level reasoning had only ever been exercised against hand-built test fixtures, never a real trace, until tonight | A second adapter is built — check whether it has the same three gaps before assuming they're OpenCode-specific |
+| 2026-12-27 | Segmentation now merges a same-session follow-up prompt into its predecessor when the follow-up touches no files beyond what the predecessor already touched (`mergeFollowUps` in `segmentation.ts`) | A real trace showed a verification-only follow-up prompt ("now run flutter analyze to confirm") always opened its own episode under the prompt-boundary rule, stranding the edit episode at `partially_verified` forever since it never saw its own verification. The fix uses a structural signal (no new files touched) rather than importing `verification.ts`'s command-recognition regex into segmentation, keeping the layers decoupled. Does not merge across a session boundary, by design — see blocker #6 for the resulting gap | The cross-session case (blocker #6) is designed and fixed |
  
 ---
  
@@ -207,6 +216,11 @@ One line per session. Date, what moved, what you learned. Keep it short enough t
 | 2026-12-27 | PRD and roadmap v1.0 drafted; name chosen | Full-set token target was unreachable as written |
 | 2026-12-27 | Monorepo, `AgentEvent` schema, OpenCode adapter, trace-store, policy/redaction, and CLI skeleton built | The real `@opencode-ai/plugin` Hooks interface (not the generic `Event` union alone) is what capture must target — `tool.execute.before/after` and `chat.message` have their own typed signatures separate from `event`. Also: secret redaction by regex alone misses `{"token": "..."}`-shaped payloads where the key and value are separate object fields, not one string — needed a by-key-name redaction pass too |
 | 2026-12-27 | Phase 0 exit criteria closed on assumed/known results (not fresh measurement); moved to Phase 1 | Decision: don't re-run week-long capture/benchmark — treat as already known. Three patterns filled from PRD illustrative examples, not fresh trace analysis. Revisit if Phase 1/2 evidence contradicts these assumptions |
+| 2026-12-27 | Phase 1 built end-to-end: `Procedure` type, SQLite procedure-store with migrations, synthesis pipeline (segmentation, verification classifier with relevance check, conservative pruning, deterministic abstraction), `loopmind synthesize`/`procedure list`/`show`/`explain` CLI, and a real MCP server (`loopmind_recall`) with exact-hash + lexical fallback recall. Bumped vitest 2.1.8 → 3.2.7 workspace-wide (unrelated to Phase 1 scope but required) because `node:sqlite` wasn't externalized by the bundled Vite in 2.x, causing test-file resolution failures | 25 unit tests added, all passing; full workspace typecheck/lint/build clean; pipeline manually verified end-to-end against a hand-built synthetic trace. The three measurement-based exit criteria (procedure size, recall's effect on turns, synthesis cost/break-even) genuinely need a real trace corpus — there was no way to responsibly tick them without one, unlike Phase 0 where assumption was an explicit accepted tradeoff |
+| 2026-12-27 | First real-world capture test, on a Flutter project (`~/Projects/calculator_demo`), hit a wall: zero trace events from a live `opencode run` session despite correct-looking config. Root-caused it to OpenCode having moved to a v2.6.7 major release with a completely different plugin API (confirmed by upgrading OpenCode mid-session and reading the new `@opencode/plugin` package's real `.d.ts` files, since the public docs site described the new API inconsistently). Rewrote `adapter-opencode`'s plugin entrypoint against the real v2 contract, fixed package resolution (local-directory plugins need a literal `server` file at the package root, not an `exports` subpath), and had to kill/let-restart the long-lived `opencode serve` daemon that was caching the old (broken) plugin resolution. Then fixed three normalization bugs the live trace exposed (hardcoded `resultStatus`, missing `arguments`, missing `payload.file`) and widened the verification-command pattern to recognize `flutter analyze`/`flutter test` | **First real, live-captured, verified procedure promoted to the store** — proof the full Phase 0→Phase 1 pipeline genuinely works end-to-end outside synthetic test fixtures. The biggest lesson: a plugin that "loads" per config inspection can still be completely inert with zero error signal — only direct evidence (a trace file actually appearing) proves capture works; config correctness and silence are not evidence of anything. Second lesson: don't trust public docs for exact version behavior — read the installed package's own `.d.ts` files when the two disagree |
+| 2026-12-27 | Promoted a second real procedure (a larger, 29-step feature-build episode) and ran the first cold-vs-warm manual recall comparison on a small, well-scoped task class (single file, add a doc comment, verify with `flutter analyze <file>`) | No measurable difference (7 trace events either way) — the task class had no exploration cost to begin with, so there was nothing for the procedure to save. This doesn't confirm or disprove the abstraction works; it confirms this *task class* wasn't a fair test. Also: the 29-step procedure is far over the <300-token target, which is itself useful signal about what "conservative pruning" should probably be doing more of once there's a real corpus to tune against. Next test must target a multi-file, non-obvious-location task class (closer to the PRD's own auth/token-refresh example) before drawing any conclusion about whether recall helps |
+| 2026-12-27 | Tried a real multi-file task ("find where calculation history is persisted, add a timestamp, then also add an id") as the harder recall test — it never promoted. Root-caused and fixed a real segmentation bug (same-session follow-up prompts always split into their own, unverified episode) with a structural (file-overlap) rule, added 3 new unit tests, all 28 tests pass, workspace stays clean | The fix is real and tested, but didn't close out *this* trace: the verification command I ran landed in a separate OpenCode session (a fresh `opencode run` invocation), and merging across sessions is a different, harder problem I deliberately didn't attempt tonight — logged as blocker #6 instead of extending the fix into riskier territory. Net result: still no completed hard-task recall comparison yet. Next attempt should run the verification *inside* the same OpenCode session (e.g. multi-turn/`--continue`) to actually exercise the fix just built |
+ 
  
 ---
  
