@@ -7,7 +7,7 @@
 </head>
 <body>
 <header>
-  <h1>Loopmind</h1>
+  <div class="brand">Loopmind</div>
   <nav>
     <button class="tab active" data-tab="runs">Runs</button>
     <button class="tab" data-tab="memories">Memories</button>
@@ -16,22 +16,52 @@
 
 <main>
   <section id="runs-view" class="view active">
-    <div class="list-pane">
-      <h2>Recent runs</h2>
-      <ul id="runs-list"></ul>
+    <h1>Runs</h1>
+    <p class="subtitle">Every task your agent did, newest first. Open one to see its steps.</p>
+
+    <div class="toolbar">
+      <div class="search-box">
+        <span class="search-icon">&#128269;</span>
+        <input type="text" id="runs-search" placeholder="Search runs" />
+      </div>
+      <span class="count" id="runs-count"></span>
     </div>
-    <div class="detail-pane" id="run-detail">
-      <p class="empty">Select a run to see its details.</p>
+
+    <div class="columns">
+      <div class="list-pane">
+        <div class="table-head">
+          <span class="col-task">Task</span>
+          <span class="col-time">Calls</span>
+          <span class="col-compare">Against the first run</span>
+          <span class="col-when">When</span>
+        </div>
+        <ul id="runs-list"></ul>
+      </div>
+      <div class="detail-pane" id="run-detail">
+        <p class="empty">Select a run to see its details.</p>
+      </div>
     </div>
   </section>
 
   <section id="memories-view" class="view">
-    <div class="list-pane">
-      <h2>Memories</h2>
-      <ul id="procedures-list"></ul>
+    <h1>Memories</h1>
+    <p class="subtitle">The steps your agent saved, one memory per task. Open one to see them.</p>
+
+    <div class="toolbar">
+      <div class="search-box">
+        <span class="search-icon">&#128269;</span>
+        <input type="text" id="memories-search" placeholder="Search" />
+      </div>
+      <span class="count" id="memories-count"></span>
     </div>
-    <div class="detail-pane" id="procedure-detail">
-      <p class="empty">Select a memory to see its steps.</p>
+
+    <div class="columns">
+      <div class="list-pane">
+        <ul id="procedures-list"></ul>
+      </div>
+      <div class="detail-pane" id="procedure-detail">
+        <p class="empty">Select a memory to see its steps.</p>
+      </div>
     </div>
   </section>
 </main>

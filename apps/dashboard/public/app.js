@@ -1,3 +1,5 @@
+const TOO_LONG_STEP_THRESHOLD = 10;
+
 function tokenTotal(tokenUsage) {
   if (!tokenUsage) return null;
   return tokenUsage.input + tokenUsage.output + tokenUsage.reasoning + tokenUsage.cacheRead + tokenUsage.cacheWrite;
@@ -12,6 +14,7 @@ function formatTokens(n) {
 function relativeTime(iso) {
   const diffMs = Date.now() - new Date(iso).getTime();
   const sec = Math.round(diffMs / 1000);
+  if (sec < 5) return "just now";
   if (sec < 60) return `${sec}s ago`;
   const min = Math.round(sec / 60);
   if (min < 60) return `${min}m ago`;
@@ -25,27 +28,54 @@ function basename(path) {
   return parts[parts.length - 1] || path;
 }
 
+function escapeHtml(s) {
+  const div = document.createElement("div");
+  div.textContent = s;
+  return div.innerHTML;
+}
+
 async function fetchJson(path) {
   const res = await fetch(path);
   if (!res.ok) throw new Error(`${path}: ${res.status}`);
   return res.json();
 }
 
+let allRuns = [];
+let allProcedures = [];
+
+function matchesSearch(text, query) {
+  return text.toLowerCase().includes(query.trim().toLowerCase());
+}
+
+function compareLabel(comparison) {
+  if (!comparison || comparison.toolCallDeltaPercent === undefined) return { text: "No prior run", cls: "" };
+  const pct = comparison.toolCallDeltaPercent;
+  if (pct < 0) return { text: `${Math.abs(pct)}% fewer tool calls`, cls: "better" };
+  if (pct > 0) return { text: `${pct}% more tool calls`, cls: "worse" };
+  return { text: "Same as first run", cls: "" };
+}
+
 function renderRunsList(runs) {
   const list = document.getElementById("runs-list");
+  document.getElementById("runs-count").textContent = `${runs.length} run${runs.length === 1 ? "" : "s"}`;
   list.innerHTML = "";
   for (const run of runs) {
+    const compare = compareLabel(run.comparison);
     const li = document.createElement("li");
     li.className = "list-item";
     li.dataset.id = run.id;
     li.innerHTML = `
-      <div class="title">${escapeHtml(run.intent)}</div>
-      <div class="meta">
-        <span class="status-${run.verificationStatus}">${run.verificationStatus.replace("_", " ")}</span>
-        <span>${run.toolCallCount} tool calls</span>
-        <span>${formatTokens(tokenTotal(run.tokenUsage))} tokens</span>
-        <span>${relativeTime(run.createdAt)}</span>
+      <div>
+        <div class="title">${escapeHtml(run.intent)}</div>
+        <div class="meta-row">
+          <span class="badge status-${run.verificationStatus}">${run.verificationStatus.replace("_", " ")}</span>
+          <span class="badge">${run.toolCallCount} tool call${run.toolCallCount === 1 ? "" : "s"}</span>
+          <span class="badge">${formatTokens(tokenTotal(run.tokenUsage))} tokens</span>
+        </div>
       </div>
+      <span class="time">${run.toolCallCount}</span>
+      <span class="compare ${compare.cls}">${compare.text}</span>
+      <span class="when">${relativeTime(run.createdAt)}</span>
     `;
     li.addEventListener("click", () => selectRun(run.id));
     list.appendChild(li);
@@ -54,28 +84,26 @@ function renderRunsList(runs) {
 
 function renderProceduresList(procedures) {
   const list = document.getElementById("procedures-list");
+  document.getElementById("memories-count").textContent = `${procedures.length} memor${procedures.length === 1 ? "y" : "ies"}`;
   list.innerHTML = "";
   for (const procedure of procedures) {
+    const tooLong = procedure.steps.length > TOO_LONG_STEP_THRESHOLD;
     const li = document.createElement("li");
     li.className = "list-item";
     li.dataset.id = procedure.id;
     li.innerHTML = `
-      <div class="title">${escapeHtml(procedure.intent)}</div>
-      <div class="meta">
-        <span class="status-${procedure.lifecycleState === "verified" ? "verified" : "partially_verified"}">${procedure.lifecycleState}</span>
-        <span>${procedure.steps.length} step(s)</span>
-        <span>trust ${procedure.trust.confidence}</span>
+      <div>
+        <div class="title">${escapeHtml(procedure.intent)}</div>
+        <div class="meta-row">
+          <span class="badge status-${procedure.lifecycleState === "verified" ? "verified" : "partially_verified"}">${procedure.lifecycleState}</span>
+          <span class="badge${tooLong ? " too-long" : ""}">${procedure.steps.length} step${procedure.steps.length === 1 ? "" : "s"}${tooLong ? " · too long" : ""}</span>
+          <span class="badge">trust ${procedure.trust.confidence}</span>
+        </div>
       </div>
     `;
     li.addEventListener("click", () => selectProcedure(procedure.id));
     list.appendChild(li);
   }
-}
-
-function escapeHtml(s) {
-  const div = document.createElement("div");
-  div.textContent = s;
-  return div.innerHTML;
 }
 
 function markSelected(listId, id) {
@@ -89,16 +117,26 @@ async function selectRun(id) {
   const run = await fetchJson(`/api/runs/${id}`);
   const pane = document.getElementById("run-detail");
   const total = tokenTotal(run.tokenUsage);
+  const compare = compareLabel(run.comparison);
 
   let procedureLine = "";
   if (run.promotedProcedureId) {
     procedureLine = `<p><strong>Stored as a new memory.</strong> <a href="#" data-procedure="${run.promotedProcedureId}">View it</a></p>`;
   } else {
-    procedureLine = `<p class="empty">No memory promoted from this run (status: ${run.verificationStatus}).</p>`;
+    procedureLine = `<p class="empty" style="padding:0">No memory promoted from this run (status: ${run.verificationStatus}).</p>`;
   }
+
+  let recallLine;
   if (run.recalledProcedureId) {
-    procedureLine += `<p>Used a recalled memory: <a href="#" data-procedure="${run.recalledProcedureId}">view it</a></p>`;
+    recallLine = `<p>Used a recalled memory: <a href="#" data-procedure="${run.recalledProcedureId}">view it</a></p>`;
+  } else {
+    recallLine = `<p class="not-tracked">Automatic recall-at-runtime isn't wired up yet — this run didn't have a memory handed to it automatically.</p>`;
   }
+
+  const comparisonBlock =
+    run.comparison && run.comparison.firstRunId
+      ? `<h4>Against the first run</h4><p class="files ${compare.cls}">${compare.text}, vs. a similarly-worded earlier run.</p>`
+      : `<h4>Against the first run</h4><p class="not-tracked">No earlier similarly-worded run found to compare against.</p>`;
 
   pane.innerHTML = `
     <h3>${escapeHtml(run.intent)}</h3>
@@ -108,9 +146,13 @@ async function selectRun(id) {
       <div class="metric"><div class="label">Events</div><div class="value">${run.eventCount}</div></div>
       <div class="metric"><div class="label">Tokens</div><div class="value">${formatTokens(total)}</div></div>
     </div>
+    ${comparisonBlock}
+    <h4>Memory</h4>
     ${procedureLine}
+    ${recallLine}
+    <h4>Trace</h4>
     <p class="files">Session: ${run.sessionId}</p>
-    <p class="files">Trace: ${run.sourceTraceRef.traceFilePath} (${run.sourceTraceRef.eventIds.length} event(s))</p>
+    <p class="files">${run.sourceTraceRef.traceFilePath} (${run.sourceTraceRef.eventIds.length} event(s))</p>
   `;
 
   pane.querySelectorAll("[data-procedure]").forEach((el) => {
@@ -135,6 +177,8 @@ async function selectProcedure(id) {
     <h3>${escapeHtml(procedure.intent)}</h3>
     <span class="badge status-${procedure.lifecycleState === "verified" ? "verified" : "partially_verified"}">${procedure.lifecycleState}</span>
     <span class="badge">v${procedure.version}</span>
+    <h4>Usage</h4>
+    <p class="not-tracked">Recall-at-runtime usage tracking isn't wired up yet — this memory's reuse count isn't recorded.</p>
     <h4>Steps</h4>
     <ol class="steps">${steps}</ol>
     <h4>Verification</h4>
@@ -155,9 +199,21 @@ document.querySelectorAll(".tab").forEach((el) => {
   el.addEventListener("click", () => switchTab(el.dataset.tab));
 });
 
+document.getElementById("runs-search").addEventListener("input", (e) => {
+  const filtered = allRuns.filter((r) => matchesSearch(r.intent, e.target.value));
+  renderRunsList(filtered);
+});
+
+document.getElementById("memories-search").addEventListener("input", (e) => {
+  const filtered = allProcedures.filter((p) => matchesSearch(p.intent, e.target.value));
+  renderProceduresList(filtered);
+});
+
 async function init() {
   try {
     const [runs, procedures] = await Promise.all([fetchJson("/api/runs"), fetchJson("/api/procedures")]);
+    allRuns = runs;
+    allProcedures = procedures;
     renderRunsList(runs);
     renderProceduresList(procedures);
   } catch (error) {

@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ProcedureStore } from "@loopmind/procedure-store";
+import { computeRunComparisons } from "./comparisons.js";
 
 const STATIC_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "public");
 
@@ -53,7 +54,9 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     void (async () => {
       if (url.pathname === "/api/runs") {
         const runs = store.listRuns(options.projectId, options.repoRoot);
-        sendJson(res, 200, runs);
+        const comparisons = computeRunComparisons(runs);
+        const withComparisons = runs.map((run) => ({ ...run, comparison: comparisons.get(run.id) ?? {} }));
+        sendJson(res, 200, withComparisons);
         return;
       }
 
@@ -64,7 +67,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           sendJson(res, 404, { error: "Run not found" });
           return;
         }
-        sendJson(res, 200, run);
+        const comparisons = computeRunComparisons(store.listRuns(options.projectId, options.repoRoot));
+        sendJson(res, 200, { ...run, comparison: comparisons.get(run.id) ?? {} });
         return;
       }
 
