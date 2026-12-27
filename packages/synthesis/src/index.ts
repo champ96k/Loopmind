@@ -83,11 +83,23 @@ export interface SyncResult {
  * Reads a trace file, synthesizes it, and records one Run per episode plus
  * any promoted Procedures into `store` — skipping episodes already
  * recorded from a prior call. Shared by the CLI's `synthesize` command and
- * the dashboard's auto-sync, so both apply the exact same
- * already-recorded check: an episode whose last event is already the tail
- * of a stored run's sourceTraceRef for this trace file has nothing new
- * since that run and is skipped rather than duplicated. Safe to call
- * repeatedly, including on every dashboard page load.
+ * the dashboard's auto-sync, so both apply the exact same dedup rule.
+ *
+ * Re-syncing a trace file that is still being appended to mid-session (the
+ * dashboard's case, since it syncs on every page load) can make
+ * `segmentIntoTaskEpisodes` draw a different episode boundary than a prior
+ * sync did, because `mergeFollowUps` decides whether to merge a follow-up
+ * prompt based on which files the predecessor episode has touched *so
+ * far* — and that set grows as more events arrive. A prior partial read
+ * can therefore end up with an episode whose event set only partially
+ * overlaps a differently-shaped episode from a fuller, later read, rather
+ * than exactly matching it. Matching only on "last event ID identical" (as
+ * before) misses this and inserts a second, overlapping Run instead of
+ * recognizing it as the same episode with more events now. The fix: treat
+ * any new episode that shares at least one event ID with an existing
+ * stored run (same trace file, same session) as an update to that run —
+ * delete the old row and insert the new one — rather than a new run.
+ * Safe to call repeatedly, including on every dashboard page load.
  */
 export async function syncTraceIntoStore(
   store: ProcedureStore,
@@ -101,21 +113,38 @@ export async function syncTraceIntoStore(
 
   const results = synthesizeProcedures(events, scope, tracePath);
 
-  const alreadyRecorded = new Set(
-    store
-      .listRuns(scope.projectId, scope.repoRoot)
-      .filter((run) => run.sourceTraceRef.traceFilePath === tracePath)
-      .map((run) => run.sourceTraceRef.eventIds.at(-1))
-      .filter((id): id is string => id !== undefined),
-  );
+  const existingRuns = store
+    .listRuns(scope.projectId, scope.repoRoot)
+    .filter((run) => run.sourceTraceRef.traceFilePath === tracePath);
 
   let promotedCount = 0;
   let skippedCount = 0;
   for (const result of results) {
+    const episodeEventIds = new Set(result.episode.events.map((e) => e.eventId));
     const lastEventId = result.episode.events.at(-1)?.eventId;
-    if (lastEventId !== undefined && alreadyRecorded.has(lastEventId)) {
+
+    const overlapping = existingRuns.filter((run) =>
+      run.sourceTraceRef.eventIds.some((id) => episodeEventIds.has(id)),
+    );
+    const exactMatch = overlapping.find((run) => run.sourceTraceRef.eventIds.at(-1) === lastEventId);
+    if (exactMatch) {
       skippedCount++;
       continue;
+    }
+
+    // A stale overlapping run that already promoted a procedure must not be
+    // silently deleted unless this new episode re-promotes one of its own —
+    // procedures are referenced by run ID elsewhere (dashboard links,
+    // recall history) and are never edited in place once stored.
+    const stillNeeded = overlapping.find((run) => run.promotedProcedureId && !result.procedure);
+    if (stillNeeded) {
+      skippedCount++;
+      continue;
+    }
+
+    for (const stale of overlapping) {
+      store.deleteRun(stale.id);
+      existingRuns.splice(existingRuns.indexOf(stale), 1);
     }
 
     const tokenUsage = episodeTokenUsage(result.episode);
@@ -135,6 +164,7 @@ export async function syncTraceIntoStore(
       createdAt: new Date().toISOString(),
     };
     store.insertRun(run);
+    existingRuns.push(run);
 
     if (result.procedure) {
       store.insert(result.procedure);

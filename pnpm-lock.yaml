@@ -275,12 +275,18 @@ importers:
       '@loopmind/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@loopmind/event-protocol':
+        specifier: workspace:*
+        version: link:../../packages/event-protocol
       '@loopmind/procedure-store':
         specifier: workspace:*
         version: link:../../packages/procedure-store
       '@loopmind/synthesis':
         specifier: workspace:*
         version: link:../../packages/synthesis
+      '@loopmind/trace-store':
+        specifier: workspace:*
+        version: link:../../packages/trace-store
 
   apps/mcp-server:
     dependencies:

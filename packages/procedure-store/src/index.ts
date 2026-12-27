@@ -219,4 +219,8 @@ export class ProcedureStore {
       .all(projectId, repoRoot) as unknown as RunRow[];
     return rows.map(rowToRun);
   }
+
+  deleteRun(id: string): void {
+    this.db.prepare("DELETE FROM runs WHERE id = ?").run(id);
+  }
 }

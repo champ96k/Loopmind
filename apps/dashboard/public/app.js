@@ -1,8 +1,13 @@
 const TOO_LONG_STEP_THRESHOLD = 10;
 
+// "New" tokens are what this task actually generated (input + output +
+// reasoning). cacheRead/cacheWrite are excluded from the headline number:
+// cacheRead is re-read prior conversation context (heavily discounted,
+// not new work), and including it made a 3-tool-call task look like it
+// cost 850k tokens when the real new-token cost was a few hundred.
 function tokenTotal(tokenUsage) {
   if (!tokenUsage) return null;
-  return tokenUsage.input + tokenUsage.output + tokenUsage.reasoning + tokenUsage.cacheRead + tokenUsage.cacheWrite;
+  return tokenUsage.input + tokenUsage.output + tokenUsage.reasoning;
 }
 
 function formatTokens(n) {
@@ -21,11 +26,6 @@ function relativeTime(iso) {
   const hr = Math.round(min / 60);
   if (hr < 24) return `${hr}h ago`;
   return `${Math.round(hr / 24)}d ago`;
-}
-
-function basename(path) {
-  const parts = path.split("/");
-  return parts[parts.length - 1] || path;
 }
 
 function escapeHtml(s) {
@@ -70,10 +70,9 @@ function renderRunsList(runs) {
         <div class="meta-row">
           <span class="badge status-${run.verificationStatus}">${run.verificationStatus.replace("_", " ")}</span>
           <span class="badge">${run.toolCallCount} tool call${run.toolCallCount === 1 ? "" : "s"}</span>
-          <span class="badge">${formatTokens(tokenTotal(run.tokenUsage))} tokens</span>
         </div>
       </div>
-      <span class="time">${run.toolCallCount}</span>
+      <span class="time">${formatTokens(tokenTotal(run.tokenUsage))}</span>
       <span class="compare ${compare.cls}">${compare.text}</span>
       <span class="when">${relativeTime(run.createdAt)}</span>
     `;
@@ -82,25 +81,27 @@ function renderRunsList(runs) {
   }
 }
 
+function procedureStatusBadge(procedure) {
+  if (procedure.steps.length > TOO_LONG_STEP_THRESHOLD) return `<span class="badge too-long">too long</span>`;
+  if (procedure.usageCount === 0) return "";
+  if (procedure.usageCount === 1) return `<span class="badge">used 1 time</span>`;
+  return `<span class="badge">used ${procedure.usageCount} times</span>`;
+}
+
 function renderProceduresList(procedures) {
   const list = document.getElementById("procedures-list");
   document.getElementById("memories-count").textContent = `${procedures.length} memor${procedures.length === 1 ? "y" : "ies"}`;
   list.innerHTML = "";
   for (const procedure of procedures) {
-    const tooLong = procedure.steps.length > TOO_LONG_STEP_THRESHOLD;
     const li = document.createElement("li");
-    li.className = "list-item";
+    li.className = "list-item memory-item";
     li.dataset.id = procedure.id;
     li.innerHTML = `
       <div>
         <div class="title">${escapeHtml(procedure.intent)}</div>
-        <div class="meta-row">
-          <span class="badge status-${procedure.lifecycleState === "verified" ? "verified" : "partially_verified"}">${procedure.lifecycleState}</span>
-          <span class="badge${tooLong ? " too-long" : ""}">${procedure.steps.length} step${procedure.steps.length === 1 ? "" : "s"}${tooLong ? " · too long" : ""}</span>
-          <span class="badge">trust ${procedure.trust.confidence}</span>
-          <span class="badge">${procedure.usageCount > 0 ? `used ${procedure.usageCount}×` : "unused"}</span>
-        </div>
       </div>
+      <span class="step-count">${procedure.steps.length} step${procedure.steps.length === 1 ? "" : "s"}</span>
+      ${procedureStatusBadge(procedure)}
     `;
     li.addEventListener("click", () => selectProcedure(procedure.id));
     list.appendChild(li);
@@ -113,6 +114,39 @@ function markSelected(listId, id) {
   }
 }
 
+function stepStatusBadge(step) {
+  if (step.status === "ok") return `<span class="step-status ok">ok</span>`;
+  if (step.status === "failed") return `<span class="step-status failed">failed</span>`;
+  return "";
+}
+
+function renderStepList(steps) {
+  if (!steps || steps.length === 0) return `<p class="not-tracked">No tool calls recorded for this run.</p>`;
+  return `
+    <ol class="step-list">
+      ${steps
+        .map(
+          (step) => `
+        <li class="step-row">
+          <span class="step-index">${String(step.index).padStart(2, "0")}</span>
+          <span class="step-body">
+            ${step.tool ? `<span class="step-tool">${escapeHtml(step.tool)}</span>` : ""}
+            <span class="step-target">${escapeHtml(step.label)}</span>
+          </span>
+          ${stepStatusBadge(step)}
+        </li>
+      `,
+        )
+        .join("")}
+    </ol>
+  `;
+}
+
+function renderPlainStepList(stepTexts) {
+  if (!stepTexts || stepTexts.length === 0) return `<p class="not-tracked">No steps recorded.</p>`;
+  return renderStepList(stepTexts.map((text, i) => ({ index: i + 1, tool: "", label: text })));
+}
+
 async function selectRun(id) {
   markSelected("runs-list", id);
   const run = await fetchJson(`/api/runs/${id}`);
@@ -120,40 +154,45 @@ async function selectRun(id) {
   const total = tokenTotal(run.tokenUsage);
   const compare = compareLabel(run.comparison);
 
-  let procedureLine = "";
-  if (run.promotedProcedureId) {
-    procedureLine = `<p><strong>Stored as a new memory.</strong> <a href="#" data-procedure="${run.promotedProcedureId}">View it</a></p>`;
+  let memoryBlock;
+  if (run.recall) {
+    const { why, usage } = run.recall;
+    const whyLine =
+      why.length > 0
+        ? `Same task, asked in other words.<br>Shares the words: ${why.join(", ")}`
+        : `Recalled by exact match on a prior task's wording.`;
+    memoryBlock = `
+      <h4>Memory</h4>
+      <p class="files">Used ${usage.usedSteps} of the memory's ${usage.totalSteps} step${usage.totalSteps === 1 ? "" : "s"}.</p>
+      <h4>Why this memory</h4>
+      <p class="files">${whyLine}</p>
+      <p class="files"><a href="#" data-procedure="${run.recalledProcedureId}">View the memory</a></p>
+    `;
   } else {
-    procedureLine = `<p class="empty" style="padding:0">No memory promoted from this run (status: ${run.verificationStatus}).</p>`;
+    memoryBlock = `<h4>Memory</h4><p class="not-tracked">No memory used.</p>`;
   }
 
-  let recallLine;
-  if (run.recalledProcedureId) {
-    recallLine = `<p>Used a recalled memory: <a href="#" data-procedure="${run.recalledProcedureId}">view it</a></p>`;
-  } else {
-    recallLine = `<p class="not-tracked">No memory was recalled for this run — either none matched closely enough, or none existed yet at the time.</p>`;
-  }
+  const storedBlock = run.promotedProcedureId
+    ? `<h4>Stored</h4><p class="files">Yes, as a new memory. <a href="#" data-procedure="${run.promotedProcedureId}">View it</a></p>`
+    : `<h4>Stored</h4><p class="not-tracked">Not stored (status: ${run.verificationStatus.replace("_", " ")}).</p>`;
 
   const comparisonBlock =
     run.comparison && run.comparison.firstRunId
       ? `<h4>Against the first run</h4><p class="files ${compare.cls}">${compare.text}, vs. a similarly-worded earlier run.</p>`
-      : `<h4>Against the first run</h4><p class="not-tracked">No earlier similarly-worded run found to compare against.</p>`;
+      : "";
 
   pane.innerHTML = `
     <h3>${escapeHtml(run.intent)}</h3>
     <span class="badge status-${run.verificationStatus}">${run.verificationStatus.replace("_", " ")}</span>
     <div class="metrics">
       <div class="metric"><div class="label">Tool calls</div><div class="value">${run.toolCallCount}</div></div>
-      <div class="metric"><div class="label">Events</div><div class="value">${run.eventCount}</div></div>
       <div class="metric"><div class="label">Tokens</div><div class="value">${formatTokens(total)}</div></div>
     </div>
     ${comparisonBlock}
-    <h4>Memory</h4>
-    ${procedureLine}
-    ${recallLine}
-    <h4>Trace</h4>
-    <p class="files">Session: ${run.sessionId}</p>
-    <p class="files">${run.sourceTraceRef.traceFilePath} (${run.sourceTraceRef.eventIds.length} event(s))</p>
+    ${memoryBlock}
+    <h4>Steps</h4>
+    ${renderStepList(run.steps)}
+    ${storedBlock}
   `;
 
   pane.querySelectorAll("[data-procedure]").forEach((el) => {
@@ -165,35 +204,40 @@ async function selectRun(id) {
   });
 }
 
+function formatDate(iso) {
+  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
 async function selectProcedure(id) {
   switchTab("memories");
   markSelected("procedures-list", id);
   const procedure = await fetchJson(`/api/procedures/${id}`);
   const pane = document.getElementById("procedure-detail");
 
-  const steps = procedure.steps.map((s) => `<li>${escapeHtml(s)}</li>`).join("");
-  const files = procedure.filesTouched.map(basename).join(", ");
-
   const usageLine =
     procedure.usageCount > 0
-      ? `<p class="files">Used ${procedure.usageCount} time${procedure.usageCount === 1 ? "" : "s"} by automatic recall.</p>`
-      : `<p class="not-tracked">Not used yet. Your agent gets it automatically the next time it does a similar task.</p>`;
+      ? `Used ${procedure.usageCount} time${procedure.usageCount === 1 ? "" : "s"}.`
+      : `Not used yet. Your agent gets it the next time it does a task like this.`;
+
+  const savedLine = `Saved ${formatDate(procedure.createdAt)}${procedure.lastUsedAt ? ` · last used ${relativeTime(procedure.lastUsedAt)}` : ""}`;
 
   pane.innerHTML = `
     <h3>${escapeHtml(procedure.intent)}</h3>
-    <span class="badge status-${procedure.lifecycleState === "verified" ? "verified" : "partially_verified"}">${procedure.lifecycleState}</span>
-    <span class="badge">v${procedure.version}</span>
-    <h4>Usage</h4>
-    ${usageLine}
-    <h4>Steps</h4>
-    <ol class="steps">${steps}</ol>
-    <h4>Verification</h4>
-    <p class="files">${escapeHtml(procedure.verification.command)} (exit ${procedure.verification.exitCode})</p>
-    <h4>Files touched</h4>
-    <p class="files">${escapeHtml(files)}</p>
-    <h4>Trust</h4>
-    <p class="files">confidence ${procedure.trust.confidence}, ${procedure.trust.verifiedReuseSuccesses} successful reuse(s), ${procedure.trust.verifiedReuseFailures} failed reuse(s)</p>
+    <p class="${procedure.usageCount > 0 ? "files" : "not-tracked"}">${usageLine}</p>
+    <hr class="divider" />
+    ${renderPlainStepList(procedure.steps)}
+    <p class="files" style="margin-top:16px;">${savedLine}</p>
+    <div style="text-align:right; margin-top:16px;">
+      <button class="forget-btn" data-forget="${procedure.id}">Forget</button>
+    </div>
   `;
+
+  pane.querySelector("[data-forget]").addEventListener("click", async () => {
+    await fetch(`/api/procedures/${procedure.id}`, { method: "DELETE" });
+    allProcedures = allProcedures.filter((p) => p.id !== procedure.id);
+    renderProceduresList(allProcedures);
+    pane.innerHTML = `<p class="empty">Select a memory to see its steps.</p>`;
+  });
 }
 
 function switchTab(tab) {

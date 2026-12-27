@@ -105,6 +105,44 @@ describe("syncTraceIntoStore", () => {
     store.close();
   });
 
+  it("replaces a stale run rather than duplicating it when a growing trace's segmentation boundary shifts between syncs", async () => {
+    dir = mkdtempSync(join(tmpdir(), "loopmind-sync-test-"));
+    const tracePath = join(dir, "current.jsonl");
+
+    // First sync: only events up through a tool_call on fileA have arrived.
+    // mergeFollowUps hasn't yet seen anything to decide whether a later
+    // prompt is a follow-up, so this reads as one episode ending at e3.
+    const firstRead: AgentEvent[] = [
+      event({ eventId: "e1", sessionId: "s1", eventType: "session_start" }),
+      event({ eventId: "e2", sessionId: "s1", eventType: "prompt", payload: { text: "same task" } }),
+      event({ eventId: "e3", sessionId: "s1", eventType: "tool_call", toolName: "bash", payload: { file: "a.ts" } }),
+    ];
+    writeFileSync(tracePath, firstRead.map((e) => JSON.stringify(e)).join("\n") + "\n");
+
+    const store = await ProcedureStore.open(join(dir, "procedures.db"));
+    const first = await syncTraceIntoStore(store, tracePath, SCOPE);
+    expect(first.episodeCount).toBe(1);
+    expect(store.listRuns(SCOPE.projectId, SCOPE.repoRoot)).toHaveLength(1);
+
+    // Second sync: two more events arrived (a follow-up prompt + tool_call
+    // on the same file). The real episode now spans e1..e5, a superset of
+    // the first sync's e1..e3 — not an exact match on last event ID.
+    const secondRead: AgentEvent[] = [
+      ...firstRead,
+      event({ eventId: "e4", sessionId: "s1", eventType: "prompt", payload: { text: "same task, continued" } }),
+      event({ eventId: "e5", sessionId: "s1", eventType: "tool_call", toolName: "bash", payload: { file: "a.ts" } }),
+    ];
+    writeFileSync(tracePath, secondRead.map((e) => JSON.stringify(e)).join("\n") + "\n");
+
+    const second = await syncTraceIntoStore(store, tracePath, SCOPE);
+    expect(second.skippedCount).toBe(0);
+
+    const runs = store.listRuns(SCOPE.projectId, SCOPE.repoRoot);
+    expect(runs).toHaveLength(1);
+    expect(runs[0]?.sourceTraceRef.eventIds).toEqual(["e1", "e2", "e3", "e4", "e5"]);
+    store.close();
+  });
+
   it("records recalledProcedureId when the episode contains a recall event", async () => {
     dir = mkdtempSync(join(tmpdir(), "loopmind-sync-test-"));
     const tracePath = join(dir, "current.jsonl");

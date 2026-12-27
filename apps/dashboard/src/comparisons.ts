@@ -81,8 +81,12 @@ export function computeRunComparisons(runs: Run[]): Map<string, RunComparison> {
   return result;
 }
 
+// Only "new" tokens (input + output + reasoning) count toward savings.
+// cacheRead/cacheWrite reflect re-read prior context, not new work this
+// task generated, and including them swamps the real signal — a 3-call
+// task's cacheRead alone can be 100x its actual new-token cost.
 function tokenTotal(usage: NonNullable<Run["tokenUsage"]>): number {
-  return usage.input + usage.output + usage.reasoning + usage.cacheRead + usage.cacheWrite;
+  return usage.input + usage.output + usage.reasoning;
 }
 
 export interface HomeStats {

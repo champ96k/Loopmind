@@ -7,7 +7,10 @@ import { fileURLToPath } from "node:url";
 import type { Run } from "@loopmind/core";
 import { ProcedureStore } from "@loopmind/procedure-store";
 import { syncTraceIntoStore } from "@loopmind/synthesis";
+import { readTrace } from "@loopmind/trace-store";
 import { computeHomeStats, computeRunComparisons } from "./comparisons.js";
+import { deriveDisplaySteps } from "./steps.js";
+import { countStepsUsed, whyThisMemory } from "./memory-usage.js";
 
 function countRecalls(runs: Run[]): Map<string, number> {
   const counts = new Map<string, number>();
@@ -97,18 +100,45 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           return;
         }
         const comparisons = computeRunComparisons(store.listRuns(options.projectId, options.repoRoot));
-        sendJson(res, 200, { ...run, comparison: comparisons.get(run.id) ?? {} });
+        const { events: traceEvents } = await readTrace(run.sourceTraceRef.traceFilePath);
+        const eventIdSet = new Set(run.sourceTraceRef.eventIds);
+        const runEvents = traceEvents.filter((e) => eventIdSet.has(e.eventId));
+        const steps = deriveDisplaySteps(runEvents);
+
+        let recall: { why: string[]; usage: { usedSteps: number; totalSteps: number } } | undefined;
+        if (run.recalledProcedureId) {
+          const recalledProcedure = store.getById(run.recalledProcedureId);
+          if (recalledProcedure) {
+            recall = {
+              why: whyThisMemory(run.intent, recalledProcedure.intent).sharedWords,
+              usage: countStepsUsed(recalledProcedure, runEvents),
+            };
+          }
+        }
+
+        sendJson(res, 200, { ...run, comparison: comparisons.get(run.id) ?? {}, steps, ...(recall ? { recall } : {}) });
         return;
       }
 
       if (url.pathname === "/api/procedures") {
-        const procedures = store.listByProject(options.projectId, options.repoRoot);
+        const procedures = store.listByProject(options.projectId, options.repoRoot).filter((p) => p.lifecycleState !== "rejected");
         const usageCounts = countRecalls(store.listRuns(options.projectId, options.repoRoot));
         sendJson(res, 200, procedures.map((p) => ({ ...p, usageCount: usageCounts.get(p.id) ?? 0 })));
         return;
       }
 
       const procedureMatch = url.pathname.match(/^\/api\/procedures\/([^/]+)$/);
+      if (procedureMatch?.[1] && req.method === "DELETE") {
+        const procedure = store.getById(procedureMatch[1]);
+        if (!procedure) {
+          sendJson(res, 404, { error: "Procedure not found" });
+          return;
+        }
+        store.setLifecycleState(procedure.id, "rejected");
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
       if (procedureMatch?.[1]) {
         const procedure = store.getById(procedureMatch[1]);
         if (!procedure) {
@@ -116,7 +146,15 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           return;
         }
         const usageCounts = countRecalls(store.listRuns(options.projectId, options.repoRoot));
-        sendJson(res, 200, { ...procedure, usageCount: usageCounts.get(procedure.id) ?? 0 });
+        const runs = store.listRuns(options.projectId, options.repoRoot);
+        const lastUsedRun = runs
+          .filter((r) => r.recalledProcedureId === procedure.id)
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+        sendJson(res, 200, {
+          ...procedure,
+          usageCount: usageCounts.get(procedure.id) ?? 0,
+          ...(lastUsedRun ? { lastUsedAt: lastUsedRun.createdAt } : {}),
+        });
         return;
       }
 

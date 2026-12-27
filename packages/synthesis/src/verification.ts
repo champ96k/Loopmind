@@ -14,8 +14,11 @@ export interface VerificationEvidence {
   relevanceChecked: boolean;
 }
 
+// \b fails to close after "verify"/"check"/"test" when the next character is
+// "_" (e.g. "verify_widget.js"), since "_" counts as a word character to \b.
+// (?=[^a-z]|$) accepts any non-letter (including "_") or end-of-string instead.
 const VERIFICATION_COMMAND_PATTERN =
-  /\b(test|vitest|jest|mocha|pnpm run build|npm run build|yarn build|tsc|lint|eslint|typecheck|flutter analyze|flutter test|dart analyze|dart test)\b/i;
+  /\b(test|verify|check|vitest|jest|mocha|pnpm run build|npm run build|yarn build|tsc|lint|eslint|typecheck|flutter analyze|flutter test|dart analyze|dart test)(?=[^a-z]|$)/i;
 
 function extractCommandText(event: AgentEvent): string | undefined {
   const args = event.arguments;

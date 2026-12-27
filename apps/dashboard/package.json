@@ -15,7 +15,9 @@
   },
   "dependencies": {
     "@loopmind/core": "workspace:*",
+    "@loopmind/event-protocol": "workspace:*",
     "@loopmind/procedure-store": "workspace:*",
-    "@loopmind/synthesis": "workspace:*"
+    "@loopmind/synthesis": "workspace:*",
+    "@loopmind/trace-store": "workspace:*"
   }
 }

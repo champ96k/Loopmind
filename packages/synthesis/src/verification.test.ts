@@ -67,6 +67,54 @@ describe("classifyVerification", () => {
     expect(result.status).toBe("partially_verified");
   });
 
+  it("recognizes a custom verify script, not just test/build/lint keywords", () => {
+    const ep = episode([
+      event({
+        eventId: "e1",
+        eventType: "tool_call",
+        toolName: "bash",
+        arguments: { command: "node verify.js" },
+        payload: { file: "verify.js" },
+      }),
+      event({
+        eventId: "e2",
+        eventType: "tool_result",
+        toolName: "bash",
+        resultStatus: "success",
+        exitCode: 0,
+        payload: { file: "verify.js" },
+      }),
+    ]);
+
+    const result = classifyVerification(ep);
+    expect(result.recognizedCommandKind).toBe(true);
+    expect(result.status).toBe("verified");
+  });
+
+  it("recognizes a verify/check script even when followed by an underscore, not just a dot", () => {
+    const ep = episode([
+      event({
+        eventId: "e1",
+        eventType: "tool_call",
+        toolName: "bash",
+        arguments: { command: "node verify_widget.js" },
+        payload: { file: "verify_widget.js" },
+      }),
+      event({
+        eventId: "e2",
+        eventType: "tool_result",
+        toolName: "bash",
+        resultStatus: "success",
+        exitCode: 0,
+        payload: { file: "verify_widget.js" },
+      }),
+    ]);
+
+    const result = classifyVerification(ep);
+    expect(result.recognizedCommandKind).toBe(true);
+    expect(result.status).toBe("verified");
+  });
+
   it("returns unverified when the recognized command failed", () => {
     const ep = episode([
       event({ eventId: "e1", eventType: "tool_call", toolName: "bash", arguments: { command: "pnpm test" } }),

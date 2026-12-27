@@ -10,10 +10,16 @@
       "path": "../../packages/core"
     },
     {
+      "path": "../../packages/event-protocol"
+    },
+    {
       "path": "../../packages/procedure-store"
     },
     {
       "path": "../../packages/synthesis"
+    },
+    {
+      "path": "../../packages/trace-store"
     }
   ]
 }
