@@ -1,15 +1,12 @@
 #!/usr/bin/env node
 // Loopmind command-line interface.
-import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { OpencodeAdapter } from "@loopmind/adapter-opencode";
 import type { AgentAdapter } from "@loopmind/adapter-sdk";
-import type { AgentEvent } from "@loopmind/event-protocol";
 import { readTrace } from "@loopmind/trace-store";
 import { ProcedureStore } from "@loopmind/procedure-store";
-import type { Run, RunTokenUsage } from "@loopmind/core";
-import { synthesizeProcedures, type TaskEpisode } from "@loopmind/synthesis";
+import { syncTraceIntoStore } from "@loopmind/synthesis";
 import { startDashboardServer } from "@loopmind/dashboard";
 
 const LOOPMIND_DIR = ".loopmind";
@@ -148,64 +145,21 @@ async function cmdDoctor(root: string): Promise<void> {
   }
 }
 
-function episodeIntent(episode: TaskEpisode): string {
-  const promptEvent = [...episode.events].reverse().find((e) => e.eventType === "prompt");
-  const promptText = promptEvent && typeof promptEvent.payload.text === "string" ? promptEvent.payload.text : undefined;
-  return promptText?.trim() ?? "(no prompt text captured)";
-}
-
-function episodeToolCallCount(episode: TaskEpisode): number {
-  return episode.events.filter((e) => e.eventType === "tool_call").length;
-}
-
-function episodeTokenUsage(episode: TaskEpisode): RunTokenUsage | undefined {
-  const checkpoints = episode.events.filter(
-    (e): e is AgentEvent & { tokenUsage: RunTokenUsage } => e.eventType === "session_checkpoint" && e.tokenUsage !== undefined,
-  );
-  return checkpoints.at(-1)?.tokenUsage;
-}
-
 async function cmdSynthesize(root: string): Promise<void> {
   const tracePath = join(root, TRACE_FILE);
-  const { events } = await readTrace(tracePath);
-  if (events.length === 0) {
-    console.log("No trace events to synthesize from.");
-    return;
-  }
-
-  const results = synthesizeProcedures(events, { projectId: root, repoRoot: root }, tracePath);
   const store = await ProcedureStore.open(join(root, PROCEDURE_DB_FILE));
   try {
-    let promoted = 0;
-    for (const result of results) {
-      const tokenUsage = episodeTokenUsage(result.episode);
-      const run: Run = {
-        id: randomUUID(),
-        scope: { projectId: root, repoRoot: root },
-        sessionId: result.episode.sessionId,
-        intent: episodeIntent(result.episode),
-        verificationStatus: result.verification.status,
-        toolCallCount: episodeToolCallCount(result.episode),
-        eventCount: result.episode.events.length,
-        ...(tokenUsage ? { tokenUsage } : {}),
-        ...(result.procedure ? { promotedProcedureId: result.procedure.id } : {}),
-        sourceTraceRef: { traceFilePath: tracePath, eventIds: result.episode.events.map((e) => e.eventId) },
-        createdAt: new Date().toISOString(),
-      };
-      store.insertRun(run);
-
-      if (result.procedure) {
-        store.insert(result.procedure);
-        promoted++;
-      }
+    const result = await syncTraceIntoStore(store, tracePath, { projectId: root, repoRoot: root });
+    if (result.episodeCount === 0) {
+      console.log("No trace events to synthesize from.");
+      return;
     }
+    if (result.skippedCount > 0) console.log(`${result.skippedCount} episode(s) already recorded, skipped.`);
     console.log(
-      `${results.length} episode(s) segmented: ` +
-        `${results.filter((r) => r.verification.status === "verified").length} verified, ` +
-        `${results.filter((r) => r.verification.status === "partially_verified").length} partially verified, ` +
-        `${results.filter((r) => r.verification.status === "unverified").length} unverified.`,
+      `${result.episodeCount} episode(s) segmented: ` +
+        `${result.verifiedCount} verified, ${result.partiallyVerifiedCount} partially verified, ${result.unverifiedCount} unverified.`,
     );
-    console.log(`${promoted} procedure(s) promoted to the store.`);
+    console.log(`${result.promotedCount} procedure(s) promoted to the store.`);
   } finally {
     store.close();
   }
@@ -293,6 +247,7 @@ async function cmdTraceShow(root: string): Promise<void> {
 async function cmdDashboard(root: string): Promise<void> {
   const { url, close } = await startDashboardServer({
     procedureDbPath: join(root, PROCEDURE_DB_FILE),
+    tracePath: join(root, TRACE_FILE),
     projectId: root,
     repoRoot: root,
   });

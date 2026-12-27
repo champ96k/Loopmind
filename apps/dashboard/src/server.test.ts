@@ -60,7 +60,11 @@ describe("dashboard server", () => {
     store.insertRun(makeRun({ promotedProcedureId: "p1" }));
     store.close();
 
-    handle = await startDashboardServer({ procedureDbPath: dbPath, ...SCOPE });
+    handle = await startDashboardServer({
+      procedureDbPath: dbPath,
+      tracePath: join(dbDir, "nonexistent-trace.jsonl"),
+      ...SCOPE,
+    });
   });
 
   afterEach(() => {

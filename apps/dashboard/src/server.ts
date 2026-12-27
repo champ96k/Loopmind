@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ProcedureStore } from "@loopmind/procedure-store";
+import { syncTraceIntoStore } from "@loopmind/synthesis";
 import { computeHomeStats, computeRunComparisons } from "./comparisons.js";
 
 const STATIC_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "public");
@@ -40,6 +41,8 @@ async function serveStatic(res: import("node:http").ServerResponse, pathname: st
 
 export interface DashboardServerOptions {
   procedureDbPath: string;
+  /** Path to the current trace file; synced into the store before every API request so the dashboard never needs a separate manual `synthesize` step. */
+  tracePath: string;
   projectId: string;
   repoRoot: string;
   port?: number;
@@ -47,11 +50,20 @@ export interface DashboardServerOptions {
 
 export async function startDashboardServer(options: DashboardServerOptions): Promise<{ url: string; close: () => void }> {
   const store = await ProcedureStore.open(options.procedureDbPath);
+  const scope = { projectId: options.projectId, repoRoot: options.repoRoot };
 
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
 
     void (async () => {
+      if (url.pathname.startsWith("/api/")) {
+        await syncTraceIntoStore(store, options.tracePath, scope).catch(() => {
+          // A missing or unreadable trace file is not an error here — just
+          // means nothing new to show yet. readTrace already treats a
+          // missing file as zero events; this guards actual I/O failures.
+        });
+      }
+
       if (url.pathname === "/api/runs") {
         const runs = store.listRuns(options.projectId, options.repoRoot);
         const comparisons = computeRunComparisons(runs);

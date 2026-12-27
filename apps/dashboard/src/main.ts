@@ -13,6 +13,7 @@ async function main(): Promise<void> {
   const root = process.cwd();
   const { url } = await startDashboardServer({
     procedureDbPath: join(root, ".loopmind", "procedures.db"),
+    tracePath: join(root, ".loopmind", "traces", "current.jsonl"),
     projectId: root,
     repoRoot: root,
   });

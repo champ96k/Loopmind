@@ -278,6 +278,9 @@ importers:
       '@loopmind/procedure-store':
         specifier: workspace:*
         version: link:../../packages/procedure-store
+      '@loopmind/synthesis':
+        specifier: workspace:*
+        version: link:../../packages/synthesis
 
   apps/mcp-server:
     dependencies:

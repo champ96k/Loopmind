@@ -1,6 +1,9 @@
 // Segmentation, verification, pruning, and abstraction of traces into procedures.
+import { randomUUID } from "node:crypto";
 import type { AgentEvent } from "@loopmind/event-protocol";
-import type { Procedure } from "@loopmind/core";
+import type { Procedure, Run, RunTokenUsage } from "@loopmind/core";
+import type { ProcedureStore } from "@loopmind/procedure-store";
+import { readTrace } from "@loopmind/trace-store";
 import { segmentIntoTaskEpisodes, type TaskEpisode } from "./segmentation.js";
 import { classifyVerification, type VerificationEvidence } from "./verification.js";
 import { pruneDeadEnds } from "./pruning.js";
@@ -42,4 +45,101 @@ export function synthesizeProcedures(
     const procedure = abstractToProcedure(pruned, verification, scope, traceFilePath);
     return { episode: pruned, verification, procedure };
   });
+}
+
+function episodeIntent(episode: TaskEpisode): string {
+  const promptEvent = [...episode.events].reverse().find((e) => e.eventType === "prompt");
+  const promptText = promptEvent && typeof promptEvent.payload.text === "string" ? promptEvent.payload.text : undefined;
+  return promptText?.trim() ?? "(no prompt text captured)";
+}
+
+function episodeToolCallCount(episode: TaskEpisode): number {
+  return episode.events.filter((e) => e.eventType === "tool_call").length;
+}
+
+function episodeTokenUsage(episode: TaskEpisode): RunTokenUsage | undefined {
+  const checkpoints = episode.events.filter(
+    (e): e is AgentEvent & { tokenUsage: RunTokenUsage } => e.eventType === "session_checkpoint" && e.tokenUsage !== undefined,
+  );
+  return checkpoints.at(-1)?.tokenUsage;
+}
+
+export interface SyncResult {
+  episodeCount: number;
+  skippedCount: number;
+  promotedCount: number;
+  verifiedCount: number;
+  partiallyVerifiedCount: number;
+  unverifiedCount: number;
+}
+
+/**
+ * Reads a trace file, synthesizes it, and records one Run per episode plus
+ * any promoted Procedures into `store` — skipping episodes already
+ * recorded from a prior call. Shared by the CLI's `synthesize` command and
+ * the dashboard's auto-sync, so both apply the exact same
+ * already-recorded check: an episode whose last event is already the tail
+ * of a stored run's sourceTraceRef for this trace file has nothing new
+ * since that run and is skipped rather than duplicated. Safe to call
+ * repeatedly, including on every dashboard page load.
+ */
+export async function syncTraceIntoStore(
+  store: ProcedureStore,
+  tracePath: string,
+  scope: { projectId: string; repoRoot: string },
+): Promise<SyncResult> {
+  const { events } = await readTrace(tracePath);
+  if (events.length === 0) {
+    return { episodeCount: 0, skippedCount: 0, promotedCount: 0, verifiedCount: 0, partiallyVerifiedCount: 0, unverifiedCount: 0 };
+  }
+
+  const results = synthesizeProcedures(events, scope, tracePath);
+
+  const alreadyRecorded = new Set(
+    store
+      .listRuns(scope.projectId, scope.repoRoot)
+      .filter((run) => run.sourceTraceRef.traceFilePath === tracePath)
+      .map((run) => run.sourceTraceRef.eventIds.at(-1))
+      .filter((id): id is string => id !== undefined),
+  );
+
+  let promotedCount = 0;
+  let skippedCount = 0;
+  for (const result of results) {
+    const lastEventId = result.episode.events.at(-1)?.eventId;
+    if (lastEventId !== undefined && alreadyRecorded.has(lastEventId)) {
+      skippedCount++;
+      continue;
+    }
+
+    const tokenUsage = episodeTokenUsage(result.episode);
+    const run: Run = {
+      id: randomUUID(),
+      scope,
+      sessionId: result.episode.sessionId,
+      intent: episodeIntent(result.episode),
+      verificationStatus: result.verification.status,
+      toolCallCount: episodeToolCallCount(result.episode),
+      eventCount: result.episode.events.length,
+      ...(tokenUsage ? { tokenUsage } : {}),
+      ...(result.procedure ? { promotedProcedureId: result.procedure.id } : {}),
+      sourceTraceRef: { traceFilePath: tracePath, eventIds: result.episode.events.map((e) => e.eventId) },
+      createdAt: new Date().toISOString(),
+    };
+    store.insertRun(run);
+
+    if (result.procedure) {
+      store.insert(result.procedure);
+      promotedCount++;
+    }
+  }
+
+  return {
+    episodeCount: results.length,
+    skippedCount,
+    promotedCount,
+    verifiedCount: results.filter((r) => r.verification.status === "verified").length,
+    partiallyVerifiedCount: results.filter((r) => r.verification.status === "partially_verified").length,
+    unverifiedCount: results.filter((r) => r.verification.status === "unverified").length,
+  };
 }

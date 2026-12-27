@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@loopmind/core": "workspace:*",
-    "@loopmind/procedure-store": "workspace:*"
+    "@loopmind/procedure-store": "workspace:*",
+    "@loopmind/synthesis": "workspace:*"
   }
 }
