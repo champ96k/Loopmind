@@ -8,6 +8,7 @@ import {
   AGENT_EVENT_SCHEMA_VERSION,
   CAPTURE_POLICY_VERSION,
   type AgentEvent,
+  type TokenUsage,
 } from "@loopmind/event-protocol";
 
 // OpenCode 2's `plugins` config entries only support bare npm package
@@ -107,6 +108,18 @@ export class OpencodeAdapter implements AgentAdapter {
         const sessionId = extractSessionId(raw, "properties.sessionID") ?? "";
         return { ...base, sessionId, eventType: "verification", resultStatus: "error", payload: raw };
       }
+      case "session.idle": {
+        const props = raw.properties as Record<string, unknown> | undefined;
+        if (!props || typeof props.sessionID !== "string") return null;
+        const tokenUsage = extractTokenUsage(props.tokenUsage);
+        return {
+          ...base,
+          sessionId: props.sessionID,
+          eventType: "session_checkpoint",
+          ...(tokenUsage ? { tokenUsage } : {}),
+          payload: raw,
+        };
+      }
       case "tool.execute.before": {
         const props = raw.properties as Record<string, unknown> | undefined;
         if (!props || typeof props.sessionID !== "string" || typeof props.tool !== "string") return null;
@@ -126,19 +139,28 @@ export class OpencodeAdapter implements AgentAdapter {
         const props = raw.properties as Record<string, unknown> | undefined;
         if (!props || typeof props.sessionID !== "string" || typeof props.tool !== "string") return null;
         const resultStatus = props.status === "error" ? "error" : props.status === "completed" ? "success" : "unknown";
+        const tokenUsage = extractTokenUsage(props.tokenUsage);
         return {
           ...base,
           sessionId: props.sessionID,
           eventType: "tool_result",
           toolName: props.tool,
           resultStatus,
+          ...(tokenUsage ? { tokenUsage } : {}),
           payload: raw,
         };
       }
       case "chat.message": {
         const props = raw.properties as Record<string, unknown> | undefined;
         if (!props || typeof props.sessionID !== "string") return null;
-        return { ...base, sessionId: props.sessionID, eventType: "prompt", payload: raw };
+        const message = props.message as Record<string, unknown> | undefined;
+        const text = typeof message?.text === "string" ? message.text : undefined;
+        return {
+          ...base,
+          sessionId: props.sessionID,
+          eventType: "prompt",
+          payload: text ? { ...raw, text } : raw,
+        };
       }
       default:
         return null;
@@ -177,4 +199,21 @@ function extractFilePath(toolInput: Record<string, unknown>): string | undefined
     if (typeof value === "string") return value;
   }
   return undefined;
+}
+
+/** Reads OpenCode's Session.Info.tokens shape ({ input, output, reasoning, cache: { read, write } }). */
+function extractTokenUsage(value: unknown): TokenUsage | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const v = value as Record<string, unknown>;
+  const cache = typeof v.cache === "object" && v.cache !== null ? (v.cache as Record<string, unknown>) : undefined;
+  if (
+    typeof v.input !== "number" ||
+    typeof v.output !== "number" ||
+    typeof v.reasoning !== "number" ||
+    typeof cache?.read !== "number" ||
+    typeof cache?.write !== "number"
+  ) {
+    return undefined;
+  }
+  return { input: v.input, output: v.output, reasoning: v.reasoning, cacheRead: cache.read, cacheWrite: cache.write };
 }

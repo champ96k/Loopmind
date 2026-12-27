@@ -2,7 +2,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
-import type { Procedure, ProcedureLifecycleState } from "@loopmind/core";
+import type { Procedure, ProcedureLifecycleState, Run, RunTokenUsage } from "@loopmind/core";
 import { runMigrations } from "./migrations.js";
 
 export { runMigrations } from "./migrations.js";
@@ -47,6 +47,39 @@ function rowToProcedure(row: ProcedureRow): Procedure {
     ...(row.supersedes ? { supersedes: row.supersedes } : {}),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+  };
+}
+
+interface RunRow {
+  id: string;
+  project_id: string;
+  repo_root: string;
+  session_id: string;
+  intent: string;
+  verification_status: string;
+  tool_call_count: number;
+  event_count: number;
+  token_usage_json: string | null;
+  promoted_procedure_id: string | null;
+  recalled_procedure_id: string | null;
+  source_trace_ref_json: string;
+  created_at: string;
+}
+
+function rowToRun(row: RunRow): Run {
+  return {
+    id: row.id,
+    scope: { projectId: row.project_id, repoRoot: row.repo_root },
+    sessionId: row.session_id,
+    intent: row.intent,
+    verificationStatus: row.verification_status as Run["verificationStatus"],
+    toolCallCount: row.tool_call_count,
+    eventCount: row.event_count,
+    ...(row.token_usage_json ? { tokenUsage: JSON.parse(row.token_usage_json) as RunTokenUsage } : {}),
+    ...(row.promoted_procedure_id ? { promotedProcedureId: row.promoted_procedure_id } : {}),
+    ...(row.recalled_procedure_id ? { recalledProcedureId: row.recalled_procedure_id } : {}),
+    sourceTraceRef: JSON.parse(row.source_trace_ref_json) as Run["sourceTraceRef"],
+    createdAt: row.created_at,
   };
 }
 
@@ -147,5 +180,43 @@ export class ProcedureStore {
       this.db.exec("ROLLBACK;");
       throw error;
     }
+  }
+
+  insertRun(run: Run): void {
+    this.db
+      .prepare(
+        `INSERT INTO runs (
+          id, project_id, repo_root, session_id, intent, verification_status,
+          tool_call_count, event_count, token_usage_json,
+          promoted_procedure_id, recalled_procedure_id, source_trace_ref_json, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        run.id,
+        run.scope.projectId,
+        run.scope.repoRoot,
+        run.sessionId,
+        run.intent,
+        run.verificationStatus,
+        run.toolCallCount,
+        run.eventCount,
+        run.tokenUsage ? JSON.stringify(run.tokenUsage) : null,
+        run.promotedProcedureId ?? null,
+        run.recalledProcedureId ?? null,
+        JSON.stringify(run.sourceTraceRef),
+        run.createdAt,
+      );
+  }
+
+  getRunById(id: string): Run | undefined {
+    const row = this.db.prepare("SELECT * FROM runs WHERE id = ?").get(id) as RunRow | undefined;
+    return row ? rowToRun(row) : undefined;
+  }
+
+  listRuns(projectId: string, repoRoot: string): Run[] {
+    const rows = this.db
+      .prepare("SELECT * FROM runs WHERE project_id = ? AND repo_root = ? ORDER BY created_at DESC")
+      .all(projectId, repoRoot) as unknown as RunRow[];
+    return rows.map(rowToRun);
   }
 }

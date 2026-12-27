@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 // Loopmind command-line interface.
+import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { OpencodeAdapter } from "@loopmind/adapter-opencode";
 import type { AgentAdapter } from "@loopmind/adapter-sdk";
+import type { AgentEvent } from "@loopmind/event-protocol";
 import { readTrace } from "@loopmind/trace-store";
 import { ProcedureStore } from "@loopmind/procedure-store";
-import { synthesizeProcedures } from "@loopmind/synthesis";
+import type { Run, RunTokenUsage } from "@loopmind/core";
+import { synthesizeProcedures, type TaskEpisode } from "@loopmind/synthesis";
 
 const LOOPMIND_DIR = ".loopmind";
 const STATE_FILE = join(LOOPMIND_DIR, "state.json");
@@ -144,6 +147,23 @@ async function cmdDoctor(root: string): Promise<void> {
   }
 }
 
+function episodeIntent(episode: TaskEpisode): string {
+  const promptEvent = [...episode.events].reverse().find((e) => e.eventType === "prompt");
+  const promptText = promptEvent && typeof promptEvent.payload.text === "string" ? promptEvent.payload.text : undefined;
+  return promptText?.trim() ?? "(no prompt text captured)";
+}
+
+function episodeToolCallCount(episode: TaskEpisode): number {
+  return episode.events.filter((e) => e.eventType === "tool_call").length;
+}
+
+function episodeTokenUsage(episode: TaskEpisode): RunTokenUsage | undefined {
+  const checkpoints = episode.events.filter(
+    (e): e is AgentEvent & { tokenUsage: RunTokenUsage } => e.eventType === "session_checkpoint" && e.tokenUsage !== undefined,
+  );
+  return checkpoints.at(-1)?.tokenUsage;
+}
+
 async function cmdSynthesize(root: string): Promise<void> {
   const tracePath = join(root, TRACE_FILE);
   const { events } = await readTrace(tracePath);
@@ -157,6 +177,22 @@ async function cmdSynthesize(root: string): Promise<void> {
   try {
     let promoted = 0;
     for (const result of results) {
+      const tokenUsage = episodeTokenUsage(result.episode);
+      const run: Run = {
+        id: randomUUID(),
+        scope: { projectId: root, repoRoot: root },
+        sessionId: result.episode.sessionId,
+        intent: episodeIntent(result.episode),
+        verificationStatus: result.verification.status,
+        toolCallCount: episodeToolCallCount(result.episode),
+        eventCount: result.episode.events.length,
+        ...(tokenUsage ? { tokenUsage } : {}),
+        ...(result.procedure ? { promotedProcedureId: result.procedure.id } : {}),
+        sourceTraceRef: { traceFilePath: tracePath, eventIds: result.episode.events.map((e) => e.eventId) },
+        createdAt: new Date().toISOString(),
+      };
+      store.insertRun(run);
+
       if (result.procedure) {
         store.insert(result.procedure);
         promoted++;

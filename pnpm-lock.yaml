@@ -326,6 +326,9 @@ importers:
       '@opencode/plugin':
         specifier: ^2.6.7
         version: 2.6.7(redis@6.4.0)(supports-color@7.2.0)
+      '@opencode/schema':
+        specifier: ^2.6.7
+        version: 2.6.7
 
   packages/adapter-sdk:
     dependencies:

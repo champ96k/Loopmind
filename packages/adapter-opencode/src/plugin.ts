@@ -77,6 +77,18 @@ export default Plugin.define({
           },
         });
       }),
+      // Fires once the session finishes a round of model work, after the
+      // assistant turn's token usage has actually settled on the session
+      // record — tool.execute.after fires too early for that, see commit
+      // history for the failed attempt to read tokens there.
+      ctx.session.hook("experimental.idle", async (input) => {
+        const info = await ctx.session.get({ sessionID: input.sessionID }).catch(() => undefined);
+        if (!info) return;
+        await recordEvent(adapter, writer, policy, directory, {
+          type: "session.idle",
+          properties: { sessionID: input.sessionID, tokenUsage: info.tokens },
+        });
+      }),
     ]);
 
     return async () => {

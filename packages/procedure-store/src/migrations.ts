@@ -38,6 +38,32 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 2,
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE runs (
+          id TEXT PRIMARY KEY,
+          project_id TEXT NOT NULL,
+          repo_root TEXT NOT NULL,
+          session_id TEXT NOT NULL,
+          intent TEXT NOT NULL,
+          verification_status TEXT NOT NULL,
+          tool_call_count INTEGER NOT NULL,
+          event_count INTEGER NOT NULL,
+          token_usage_json TEXT,
+          promoted_procedure_id TEXT,
+          recalled_procedure_id TEXT,
+          source_trace_ref_json TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+
+        CREATE INDEX idx_runs_project ON runs (project_id, repo_root);
+        CREATE INDEX idx_runs_session ON runs (session_id);
+        CREATE INDEX idx_runs_created_at ON runs (created_at);
+      `);
+    },
+  },
 ];
 
 /** Runs all migrations newer than the database's current user_version, in order. */

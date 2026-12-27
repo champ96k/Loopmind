@@ -71,3 +71,36 @@ export interface Procedure {
   createdAt: string;
   updatedAt: string;
 }
+
+export interface RunTokenUsage {
+  input: number;
+  output: number;
+  reasoning: number;
+  cacheRead: number;
+  cacheWrite: number;
+}
+
+/**
+ * One synthesis pass over one task episode, recorded regardless of whether
+ * it was promoted to a procedure — the dashboard's "Runs" history needs
+ * every attempt, not just the successful ones.
+ */
+export interface Run {
+  id: string;
+  scope: {
+    projectId: string;
+    repoRoot: string;
+  };
+  sessionId: string;
+  intent: string;
+  verificationStatus: VerificationStatus;
+  toolCallCount: number;
+  eventCount: number;
+  tokenUsage?: RunTokenUsage;
+  /** Set if this episode's trace was promoted to a new procedure. */
+  promotedProcedureId?: string;
+  /** Set if a procedure was handed to the agent before this run, for comparison. */
+  recalledProcedureId?: string;
+  sourceTraceRef: ProcedureSourceRef;
+  createdAt: string;
+}
