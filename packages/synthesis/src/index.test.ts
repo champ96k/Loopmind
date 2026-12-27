@@ -104,4 +104,22 @@ describe("syncTraceIntoStore", () => {
     expect(runs.map((r) => r.intent).sort()).toEqual(["first task", "second task"]);
     store.close();
   });
+
+  it("records recalledProcedureId when the episode contains a recall event", async () => {
+    dir = mkdtempSync(join(tmpdir(), "loopmind-sync-test-"));
+    const tracePath = join(dir, "current.jsonl");
+    const events: AgentEvent[] = [
+      event({ eventId: "e1", sessionId: "s1", eventType: "session_start" }),
+      event({ eventId: "e2", sessionId: "s1", eventType: "prompt", payload: { text: "do something similar" } }),
+      event({ eventId: "e3", sessionId: "s1", eventType: "recall", payload: { procedureId: "p1" } }),
+      event({ eventId: "e4", sessionId: "s1", eventType: "tool_call", toolName: "bash" }),
+    ];
+    writeFileSync(tracePath, events.map((e) => JSON.stringify(e)).join("\n") + "\n");
+
+    const store = await ProcedureStore.open(join(dir, "procedures.db"));
+    await syncTraceIntoStore(store, tracePath, SCOPE);
+    const runs = store.listRuns(SCOPE.projectId, SCOPE.repoRoot);
+    expect(runs[0]?.recalledProcedureId).toBe("p1");
+    store.close();
+  });
 });

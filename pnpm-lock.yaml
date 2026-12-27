@@ -332,12 +332,21 @@ importers:
       '@loopmind/adapter-sdk':
         specifier: workspace:*
         version: link:../adapter-sdk
+      '@loopmind/core':
+        specifier: workspace:*
+        version: link:../core
       '@loopmind/event-protocol':
         specifier: workspace:*
         version: link:../event-protocol
       '@loopmind/policy':
         specifier: workspace:*
         version: link:../policy
+      '@loopmind/procedure-store':
+        specifier: workspace:*
+        version: link:../procedure-store
+      '@loopmind/synthesis':
+        specifier: workspace:*
+        version: link:../synthesis
       '@loopmind/trace-store':
         specifier: workspace:*
         version: link:../trace-store

@@ -98,6 +98,7 @@ function renderProceduresList(procedures) {
           <span class="badge status-${procedure.lifecycleState === "verified" ? "verified" : "partially_verified"}">${procedure.lifecycleState}</span>
           <span class="badge${tooLong ? " too-long" : ""}">${procedure.steps.length} step${procedure.steps.length === 1 ? "" : "s"}${tooLong ? " · too long" : ""}</span>
           <span class="badge">trust ${procedure.trust.confidence}</span>
+          <span class="badge">${procedure.usageCount > 0 ? `used ${procedure.usageCount}×` : "unused"}</span>
         </div>
       </div>
     `;
@@ -130,7 +131,7 @@ async function selectRun(id) {
   if (run.recalledProcedureId) {
     recallLine = `<p>Used a recalled memory: <a href="#" data-procedure="${run.recalledProcedureId}">view it</a></p>`;
   } else {
-    recallLine = `<p class="not-tracked">Automatic recall-at-runtime isn't wired up yet — this run didn't have a memory handed to it automatically.</p>`;
+    recallLine = `<p class="not-tracked">No memory was recalled for this run — either none matched closely enough, or none existed yet at the time.</p>`;
   }
 
   const comparisonBlock =
@@ -173,12 +174,17 @@ async function selectProcedure(id) {
   const steps = procedure.steps.map((s) => `<li>${escapeHtml(s)}</li>`).join("");
   const files = procedure.filesTouched.map(basename).join(", ");
 
+  const usageLine =
+    procedure.usageCount > 0
+      ? `<p class="files">Used ${procedure.usageCount} time${procedure.usageCount === 1 ? "" : "s"} by automatic recall.</p>`
+      : `<p class="not-tracked">Not used yet. Your agent gets it automatically the next time it does a similar task.</p>`;
+
   pane.innerHTML = `
     <h3>${escapeHtml(procedure.intent)}</h3>
     <span class="badge status-${procedure.lifecycleState === "verified" ? "verified" : "partially_verified"}">${procedure.lifecycleState}</span>
     <span class="badge">v${procedure.version}</span>
     <h4>Usage</h4>
-    <p class="not-tracked">Recall-at-runtime usage tracking isn't wired up yet — this memory's reuse count isn't recorded.</p>
+    ${usageLine}
     <h4>Steps</h4>
     <ol class="steps">${steps}</ol>
     <h4>Verification</h4>

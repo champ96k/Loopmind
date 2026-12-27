@@ -64,6 +64,12 @@ function episodeTokenUsage(episode: TaskEpisode): RunTokenUsage | undefined {
   return checkpoints.at(-1)?.tokenUsage;
 }
 
+function episodeRecalledProcedureId(episode: TaskEpisode): string | undefined {
+  const recall = episode.events.find((e) => e.eventType === "recall");
+  const procedureId = recall?.payload.procedureId;
+  return typeof procedureId === "string" ? procedureId : undefined;
+}
+
 export interface SyncResult {
   episodeCount: number;
   skippedCount: number;
@@ -113,6 +119,7 @@ export async function syncTraceIntoStore(
     }
 
     const tokenUsage = episodeTokenUsage(result.episode);
+    const recalledProcedureId = episodeRecalledProcedureId(result.episode);
     const run: Run = {
       id: randomUUID(),
       scope,
@@ -123,6 +130,7 @@ export async function syncTraceIntoStore(
       eventCount: result.episode.events.length,
       ...(tokenUsage ? { tokenUsage } : {}),
       ...(result.procedure ? { promotedProcedureId: result.procedure.id } : {}),
+      ...(recalledProcedureId ? { recalledProcedureId } : {}),
       sourceTraceRef: { traceFilePath: tracePath, eventIds: result.episode.events.map((e) => e.eventId) },
       createdAt: new Date().toISOString(),
     };

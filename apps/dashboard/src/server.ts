@@ -4,9 +4,19 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { Run } from "@loopmind/core";
 import { ProcedureStore } from "@loopmind/procedure-store";
 import { syncTraceIntoStore } from "@loopmind/synthesis";
 import { computeHomeStats, computeRunComparisons } from "./comparisons.js";
+
+function countRecalls(runs: Run[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const run of runs) {
+    if (!run.recalledProcedureId) continue;
+    counts.set(run.recalledProcedureId, (counts.get(run.recalledProcedureId) ?? 0) + 1);
+  }
+  return counts;
+}
 
 const STATIC_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "public");
 
@@ -93,7 +103,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
 
       if (url.pathname === "/api/procedures") {
         const procedures = store.listByProject(options.projectId, options.repoRoot);
-        sendJson(res, 200, procedures);
+        const usageCounts = countRecalls(store.listRuns(options.projectId, options.repoRoot));
+        sendJson(res, 200, procedures.map((p) => ({ ...p, usageCount: usageCounts.get(p.id) ?? 0 })));
         return;
       }
 
@@ -104,7 +115,8 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           sendJson(res, 404, { error: "Procedure not found" });
           return;
         }
-        sendJson(res, 200, procedure);
+        const usageCounts = countRecalls(store.listRuns(options.projectId, options.repoRoot));
+        sendJson(res, 200, { ...procedure, usageCount: usageCounts.get(procedure.id) ?? 0 });
         return;
       }
 

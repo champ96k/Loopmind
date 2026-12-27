@@ -3,10 +3,14 @@ import { join } from "node:path";
 import { Plugin } from "@opencode/plugin";
 import { isExcluded, loadPolicy, redactSecretsDeep, type CapturePolicy } from "@loopmind/policy";
 import { TraceWriter } from "@loopmind/trace-store";
+import { ProcedureStore } from "@loopmind/procedure-store";
+import { recallProcedure } from "@loopmind/core";
+import { syncTraceIntoStore } from "@loopmind/synthesis";
 import { OpencodeAdapter } from "./index.js";
 
 const POLICY_FILE = "loopmind.policy.yaml";
 const TRACE_DIR = ".loopmind/traces";
+const PROCEDURE_DB_FILE = ".loopmind/procedures.db";
 
 async function recordEvent(
   adapter: OpencodeAdapter,
@@ -31,13 +35,28 @@ async function recordEvent(
   await writer.append(sanitized);
 }
 
+/** Renders a recalled procedure as text to prepend to the user's prompt. Never alters the user's own wording. */
+function renderRecalledProcedure(procedure: { intent: string; steps: string[]; verification: { command: string } }): string {
+  const steps = procedure.steps.map((step, i) => `${i + 1}. ${step}`).join("\n");
+  return (
+    `A previously verified procedure for a similar task exists in this project's Loopmind memory:\n\n` +
+    `Intent: ${procedure.intent}\n` +
+    `Steps:\n${steps}\n` +
+    `Verification: ${procedure.verification.command}\n\n` +
+    `Use it as a starting point if relevant; verify file contents before relying on it, since it may be stale.\n\n---\n\n`
+  );
+}
+
 export default Plugin.define({
   id: "loopmind",
   async setup(ctx) {
     const adapter = new OpencodeAdapter();
     const directory = ctx.location.directory;
     const policy = await loadPolicy(join(directory, POLICY_FILE));
-    const writer = new TraceWriter({ filePath: join(directory, TRACE_DIR, "current.jsonl") });
+    const tracePath = join(directory, TRACE_DIR, "current.jsonl");
+    const writer = new TraceWriter({ filePath: tracePath });
+    const procedureStore = await ProcedureStore.open(join(directory, PROCEDURE_DB_FILE));
+    const scope = { projectId: directory, repoRoot: directory };
 
     const sessionEventsAbort = new AbortController();
     void (async () => {
@@ -55,10 +74,28 @@ export default Plugin.define({
 
     const registrations = await Promise.all([
       ctx.session.hook("prompt", async (input) => {
+        // Sync first so a procedure promoted moments ago (even earlier in
+        // this same session) is visible to recall immediately, not only
+        // after the next manual `loopmind synthesize`.
+        await syncTraceIntoStore(procedureStore, tracePath, scope).catch(() => {});
+
+        // Capture the user's own words before any injection, so intent
+        // extraction (and any future recall query) reflects what the user
+        // actually asked, not the procedure text we're about to prepend.
+        const queryText = input.prompt.text;
         await recordEvent(adapter, writer, policy, directory, {
           type: "chat.message",
-          properties: { sessionID: input.sessionID, message: input.prompt },
+          properties: { sessionID: input.sessionID, message: { ...input.prompt, text: queryText } },
         });
+
+        const recalled = queryText ? recallProcedure(procedureStore, { query: queryText, ...scope }) : undefined;
+        if (recalled) {
+          input.prompt.text = `${renderRecalledProcedure(recalled)}${queryText}`;
+          await recordEvent(adapter, writer, policy, directory, {
+            type: "loopmind.recall",
+            properties: { sessionID: input.sessionID, procedureId: recalled.id },
+          });
+        }
       }),
       ctx.tool.hook("execute.before", async (input) => {
         await recordEvent(adapter, writer, policy, directory, {
@@ -96,6 +133,7 @@ export default Plugin.define({
       for (const registration of registrations) {
         await registration.dispose();
       }
+      procedureStore.close();
     };
   },
 });

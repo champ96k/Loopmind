@@ -120,6 +120,16 @@ export class OpencodeAdapter implements AgentAdapter {
           payload: raw,
         };
       }
+      case "loopmind.recall": {
+        const props = raw.properties as Record<string, unknown> | undefined;
+        if (!props || typeof props.sessionID !== "string" || typeof props.procedureId !== "string") return null;
+        return {
+          ...base,
+          sessionId: props.sessionID,
+          eventType: "recall",
+          payload: { procedureId: props.procedureId },
+        };
+      }
       case "tool.execute.before": {
         const props = raw.properties as Record<string, unknown> | undefined;
         if (!props || typeof props.sessionID !== "string" || typeof props.tool !== "string") return null;
