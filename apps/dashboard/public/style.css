@@ -45,7 +45,7 @@ nav { display: flex; gap: 6px; margin-left: 16px; }
 .tab.active { background: var(--text); color: #0a0a0a; font-weight: 500; }
 .tab:not(.active):hover { border-color: var(--border); }
 
-main { padding: 40px 48px; max-width: 1400px; }
+main { padding: 40px 48px; max-width: 1400px; margin: 0 auto; }
 
 .view { display: none; }
 .view.active { display: block; }
@@ -88,6 +88,23 @@ h1 {
 .count { color: var(--muted); font-size: 13px; }
 
 .columns { display: grid; grid-template-columns: 1fr 420px; gap: 20px; align-items: start; }
+
+#home-view .columns { grid-template-columns: 1fr 1fr; }
+
+.stat-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 24px; }
+
+.stat-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 20px 24px;
+}
+
+.stat-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.stat-value { font-size: 40px; font-weight: 500; margin: 6px 0 2px; }
+.stat-sub { font-size: 13px; color: var(--muted); }
+
+.pane-title { font-size: 14px; color: var(--muted); margin: 0; padding: 16px; text-transform: uppercase; letter-spacing: 0.05em; border-bottom: 1px solid var(--border); }
 
 .list-pane {
   background: var(--panel);

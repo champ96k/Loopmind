@@ -9,13 +9,40 @@
 <header>
   <div class="brand">Loopmind</div>
   <nav>
-    <button class="tab active" data-tab="runs">Runs</button>
+    <button class="tab active" data-tab="home">Home</button>
+    <button class="tab" data-tab="runs">Runs</button>
     <button class="tab" data-tab="memories">Memories</button>
   </nav>
 </header>
 
 <main>
-  <section id="runs-view" class="view active">
+  <section id="home-view" class="view active">
+    <div class="stat-cards">
+      <div class="stat-card">
+        <div class="stat-label">Tool calls saved</div>
+        <div class="stat-value" id="home-calls-saved">—</div>
+        <div class="stat-sub" id="home-calls-sub"></div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Tokens saved</div>
+        <div class="stat-value" id="home-tokens-saved">—</div>
+        <div class="stat-sub" id="home-tokens-sub"></div>
+      </div>
+    </div>
+
+    <div class="columns">
+      <div class="list-pane">
+        <h2 class="pane-title">Recent runs</h2>
+        <ul id="home-recent-runs"></ul>
+      </div>
+      <div class="list-pane">
+        <h2 class="pane-title">Most repeated task</h2>
+        <div id="home-most-repeated"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="runs-view" class="view">
     <h1>Runs</h1>
     <p class="subtitle">Every task your agent did, newest first. Open one to see its steps.</p>
 

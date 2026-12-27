@@ -23,6 +23,10 @@ export interface RunComparison {
   firstRunId?: string;
   /** Percent change in tool-call count vs. that first run. Negative is fewer tool calls (better). */
   toolCallDeltaPercent?: number;
+  /** Raw tool-call count difference vs. that first run. Negative means fewer tool calls. */
+  toolCallDelta?: number;
+  /** Raw token-count difference vs. that first run, when both runs have token data. Negative means fewer tokens. */
+  tokenDelta?: number;
 }
 
 /**
@@ -61,9 +65,72 @@ export function computeRunComparisons(runs: Run[]): Map<string, RunComparison> {
       continue;
     }
 
-    const delta = ((run.toolCallCount - firstRun.toolCallCount) / firstRun.toolCallCount) * 100;
-    result.set(run.id, { firstRunId: firstRun.id, toolCallDeltaPercent: Math.round(delta) });
+    const toolCallDelta = run.toolCallCount - firstRun.toolCallCount;
+    const percent = (toolCallDelta / firstRun.toolCallCount) * 100;
+    const tokenDelta =
+      run.tokenUsage && firstRun.tokenUsage ? tokenTotal(run.tokenUsage) - tokenTotal(firstRun.tokenUsage) : undefined;
+
+    result.set(run.id, {
+      firstRunId: firstRun.id,
+      toolCallDeltaPercent: Math.round(percent),
+      toolCallDelta,
+      ...(tokenDelta !== undefined ? { tokenDelta } : {}),
+    });
   }
 
   return result;
+}
+
+function tokenTotal(usage: NonNullable<Run["tokenUsage"]>): number {
+  return usage.input + usage.output + usage.reasoning + usage.cacheRead + usage.cacheWrite;
+}
+
+export interface HomeStats {
+  toolCallsSaved: number;
+  tokensSaved: number;
+  runsWithSavings: number;
+  mostSimilarIntentGroup?: { intent: string; runCount: number };
+}
+
+/**
+ * Aggregates real savings across every run that had a comparable earlier
+ * run and came out ahead (fewer tool calls). A run that matched a prior
+ * one but used more tool calls contributes nothing — this is "savings,"
+ * not "net change." mostSimilarIntentGroup is the largest group of
+ * lexically-similar run intents, as a proxy for "most repeated task,"
+ * since there is no recall-at-runtime history to rank by actual reuse.
+ */
+export function computeHomeStats(runs: Run[], comparisons: Map<string, RunComparison>): HomeStats {
+  let toolCallsSaved = 0;
+  let tokensSaved = 0;
+  let runsWithSavings = 0;
+
+  for (const run of runs) {
+    const comparison = comparisons.get(run.id);
+    if (!comparison || comparison.toolCallDelta === undefined) continue;
+    if (comparison.toolCallDelta < 0) {
+      toolCallsSaved += -comparison.toolCallDelta;
+      if (comparison.tokenDelta !== undefined && comparison.tokenDelta < 0) tokensSaved += -comparison.tokenDelta;
+      runsWithSavings++;
+    }
+  }
+
+  const groups = new Map<string, number>();
+  for (const comparison of comparisons.values()) {
+    if (!comparison.firstRunId) continue;
+    groups.set(comparison.firstRunId, (groups.get(comparison.firstRunId) ?? 0) + 1);
+  }
+  let mostSimilarIntentGroup: HomeStats["mostSimilarIntentGroup"];
+  let maxCount = 0;
+  for (const [firstRunId, count] of groups) {
+    if (count > maxCount) {
+      const run = runs.find((r) => r.id === firstRunId);
+      if (run) {
+        maxCount = count;
+        mostSimilarIntentGroup = { intent: run.intent, runCount: count + 1 };
+      }
+    }
+  }
+
+  return { toolCallsSaved, tokensSaved, runsWithSavings, ...(mostSimilarIntentGroup ? { mostSimilarIntentGroup } : {}) };
 }

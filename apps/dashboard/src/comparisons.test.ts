@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Run } from "@loopmind/core";
-import { computeRunComparisons } from "./comparisons.js";
+import { computeHomeStats, computeRunComparisons } from "./comparisons.js";
 
 function makeRun(overrides: Partial<Run> = {}): Run {
   return {
@@ -30,7 +30,7 @@ describe("computeRunComparisons", () => {
       makeRun({ id: "r2", intent: "find where calculation results are persisted and add a tag field", toolCallCount: 10, createdAt: "2026-01-02T00:00:00.000Z" }),
     ];
     const result = computeRunComparisons(runs);
-    expect(result.get("r2")).toEqual({ firstRunId: "r1", toolCallDeltaPercent: -50 });
+    expect(result.get("r2")).toEqual({ firstRunId: "r1", toolCallDeltaPercent: -50, toolCallDelta: -10 });
   });
 
   it("does not compare runs with unrelated intents", () => {
@@ -50,5 +50,61 @@ describe("computeRunComparisons", () => {
     ];
     const result = computeRunComparisons(runs);
     expect(result.get("r3")?.firstRunId).toBe("r1");
+  });
+});
+
+describe("computeHomeStats", () => {
+  it("counts tool calls and tokens saved only for runs that came out ahead", () => {
+    const runs = [
+      makeRun({
+        id: "r1",
+        intent: "add a note field to calculations",
+        toolCallCount: 20,
+        tokenUsage: { input: 1000, output: 100, reasoning: 0, cacheRead: 0, cacheWrite: 0 },
+        createdAt: "2026-01-01T00:00:00.000Z",
+      }),
+      makeRun({
+        id: "r2",
+        intent: "add a tag field to calculations",
+        toolCallCount: 10,
+        tokenUsage: { input: 500, output: 50, reasoning: 0, cacheRead: 0, cacheWrite: 0 },
+        createdAt: "2026-01-02T00:00:00.000Z",
+      }),
+    ];
+    const comparisons = computeRunComparisons(runs);
+    const stats = computeHomeStats(runs, comparisons);
+    expect(stats.toolCallsSaved).toBe(10);
+    expect(stats.tokensSaved).toBe(550);
+    expect(stats.runsWithSavings).toBe(1);
+  });
+
+  it("does not count a run that used more tool calls than its match as savings", () => {
+    const runs = [
+      makeRun({ id: "r1", intent: "add a note field to calculations", toolCallCount: 5, createdAt: "2026-01-01T00:00:00.000Z" }),
+      makeRun({ id: "r2", intent: "add a tag field to calculations", toolCallCount: 10, createdAt: "2026-01-02T00:00:00.000Z" }),
+    ];
+    const comparisons = computeRunComparisons(runs);
+    const stats = computeHomeStats(runs, comparisons);
+    expect(stats.toolCallsSaved).toBe(0);
+    expect(stats.runsWithSavings).toBe(0);
+  });
+
+  it("reports the largest group of similarly-worded runs as the most-repeated intent", () => {
+    const runs = [
+      makeRun({ id: "r1", intent: "run flutter analyze on a file", toolCallCount: 5, createdAt: "2026-01-01T00:00:00.000Z" }),
+      makeRun({ id: "r2", intent: "run flutter analyze on another file", toolCallCount: 4, createdAt: "2026-01-02T00:00:00.000Z" }),
+      makeRun({ id: "r3", intent: "run flutter analyze on a third file", toolCallCount: 3, createdAt: "2026-01-03T00:00:00.000Z" }),
+      makeRun({ id: "r4", intent: "upgrade the build configuration", toolCallCount: 2, createdAt: "2026-01-04T00:00:00.000Z" }),
+    ];
+    const comparisons = computeRunComparisons(runs);
+    const stats = computeHomeStats(runs, comparisons);
+    expect(stats.mostSimilarIntentGroup).toEqual({ intent: "run flutter analyze on a file", runCount: 3 });
+  });
+
+  it("reports no most-repeated group when no runs share a similar intent", () => {
+    const runs = [makeRun({ id: "r1", intent: "one-off task" })];
+    const comparisons = computeRunComparisons(runs);
+    const stats = computeHomeStats(runs, comparisons);
+    expect(stats.mostSimilarIntentGroup).toBeUndefined();
   });
 });

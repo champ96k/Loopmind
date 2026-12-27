@@ -209,13 +209,65 @@ document.getElementById("memories-search").addEventListener("input", (e) => {
   renderProceduresList(filtered);
 });
 
+function renderHome(stats, runs) {
+  document.getElementById("home-calls-saved").textContent = String(stats.toolCallsSaved);
+  document.getElementById("home-calls-sub").textContent =
+    stats.runsWithSavings === 0
+      ? "No runs with a comparable earlier run yet"
+      : `across ${stats.runsWithSavings} run${stats.runsWithSavings === 1 ? "" : "s"} that beat an earlier similar task`;
+
+  document.getElementById("home-tokens-saved").textContent = formatTokens(stats.tokensSaved) ?? "0";
+  document.getElementById("home-tokens-sub").textContent =
+    stats.runsWithSavings === 0 ? "" : "compared against the earliest similar run";
+
+  const recentList = document.getElementById("home-recent-runs");
+  recentList.innerHTML = "";
+  for (const run of runs.slice(0, 5)) {
+    const li = document.createElement("li");
+    li.className = "list-item";
+    li.style.gridTemplateColumns = "1fr";
+    li.innerHTML = `
+      <div>
+        <div class="title">${escapeHtml(run.intent)}</div>
+        <div class="meta-row">
+          <span class="badge status-${run.verificationStatus}">${run.verificationStatus.replace("_", " ")}</span>
+          <span class="badge">${run.toolCallCount} tool call${run.toolCallCount === 1 ? "" : "s"}</span>
+          <span class="badge">${relativeTime(run.createdAt)}</span>
+        </div>
+      </div>
+    `;
+    li.addEventListener("click", () => {
+      switchTab("runs");
+      selectRun(run.id);
+    });
+    recentList.appendChild(li);
+  }
+
+  const mostRepeated = document.getElementById("home-most-repeated");
+  if (stats.mostSimilarIntentGroup) {
+    mostRepeated.innerHTML = `
+      <div style="padding: 16px;">
+        <div class="title">${escapeHtml(stats.mostSimilarIntentGroup.intent)}</div>
+        <p class="files">Matched by wording to ${stats.mostSimilarIntentGroup.runCount} runs — a proxy for "most repeated task," since there's no recall-at-runtime history to count actual reuse yet.</p>
+      </div>
+    `;
+  } else {
+    mostRepeated.innerHTML = `<p class="not-tracked" style="margin:16px;">No two runs share similar enough wording yet.</p>`;
+  }
+}
+
 async function init() {
   try {
-    const [runs, procedures] = await Promise.all([fetchJson("/api/runs"), fetchJson("/api/procedures")]);
+    const [runs, procedures, homeStats] = await Promise.all([
+      fetchJson("/api/runs"),
+      fetchJson("/api/procedures"),
+      fetchJson("/api/home-stats"),
+    ]);
     allRuns = runs;
     allProcedures = procedures;
     renderRunsList(runs);
     renderProceduresList(procedures);
+    renderHome(homeStats, runs);
   } catch (error) {
     document.body.innerHTML = `<p style="padding: 24px; color: #f87171;">Failed to load: ${error.message}</p>`;
   }

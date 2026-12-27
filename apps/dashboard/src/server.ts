@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ProcedureStore } from "@loopmind/procedure-store";
-import { computeRunComparisons } from "./comparisons.js";
+import { computeHomeStats, computeRunComparisons } from "./comparisons.js";
 
 const STATIC_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "public");
 
@@ -57,6 +57,13 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         const comparisons = computeRunComparisons(runs);
         const withComparisons = runs.map((run) => ({ ...run, comparison: comparisons.get(run.id) ?? {} }));
         sendJson(res, 200, withComparisons);
+        return;
+      }
+
+      if (url.pathname === "/api/home-stats") {
+        const runs = store.listRuns(options.projectId, options.repoRoot);
+        const comparisons = computeRunComparisons(runs);
+        sendJson(res, 200, computeHomeStats(runs, comparisons));
         return;
       }
 
