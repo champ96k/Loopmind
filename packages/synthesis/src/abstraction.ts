@@ -11,14 +11,17 @@ import type { VerificationEvidence } from "./verification.js";
  * path, command, or dependency that isn't literally present in the
  * episode's events.
  *
- * Steps state the files that needed edits and the verification command
- * as facts to act on, rather than a literal read-then-edit sequence to
- * repeat: recalling an imperative "read X, then edit X" step list did
- * not save tool calls in practice, because the agent still reads a
- * file's current content before trusting it enough to edit — which is
- * correct behavior, not something to route around. A flat file list
- * communicates which files matter without implying their content is
- * already known.
+ * Steps are literal shell commands only — never a description of file
+ * edits. Four cold-vs-warm comparisons showed that naming edited files
+ * as steps (first as "read X, edit X" instructions, then as a single
+ * "files that need changes" fact line) did not reduce tool calls: the
+ * agent reads a file's current content before trusting it enough to
+ * edit regardless of what a procedure says, so any edit-shaped step
+ * added token cost without changing behavior. The file list is still
+ * available as context on `filesTouched`, just not replayed as a step.
+ * Commands are the one thing genuinely safe and useful to replay
+ * verbatim, since running a command doesn't depend on first-hand
+ * knowledge of file content the way editing one does.
  */
 export function abstractToProcedure(
   episode: TaskEpisode,
@@ -66,38 +69,21 @@ export function abstractToProcedure(
   };
 }
 
-const EDIT_TOOL_NAMES = new Set(["edit", "write", "patch"]);
-
 /**
- * States files-to-edit and shell commands as facts, not a sequence to
- * replay. Read-only tool calls on a file are not listed as steps: the
- * agent re-reads a file before editing it regardless, so naming the read
- * step added no information the agent would act on differently.
+ * Collects the deduplicated shell commands run in the episode, in first-
+ * seen order. File-edit tool calls are never turned into steps — see the
+ * module comment above for why.
  */
 function buildSteps(events: AgentEvent[]): string[] {
-  const editedFiles = new Set<string>();
   const commands = new Set<string>();
 
   for (const event of events) {
     if (event.eventType !== "tool_call") continue;
-    const file = typeof event.payload.file === "string" ? event.payload.file : undefined;
     const command = event.arguments && typeof event.arguments.command === "string" ? event.arguments.command : undefined;
-
-    if (command !== undefined) {
-      commands.add(command);
-    } else if (file !== undefined && event.toolName !== undefined && EDIT_TOOL_NAMES.has(event.toolName)) {
-      editedFiles.add(file);
-    }
+    if (command !== undefined) commands.add(command);
   }
 
-  const steps: string[] = [];
-  if (editedFiles.size > 0) {
-    steps.push(`Files that need changes: ${[...editedFiles].join(", ")}.`);
-  }
-  for (const command of commands) {
-    steps.push(`Run \`${command}\`.`);
-  }
-  return steps;
+  return [...commands].map((command) => `Run \`${command}\`.`);
 }
 
 function buildIntent(events: AgentEvent[]): string {
