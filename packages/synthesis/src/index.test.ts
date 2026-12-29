@@ -206,6 +206,10 @@ describe("syncTraceIntoStore", () => {
   it("keeps one active memory per task as the trace grows and the task repeats", async () => {
     dir = mkdtempSync(join(tmpdir(), "loopmind-sync-test-"));
     const tracePath = join(dir, "current.jsonl");
+    // The files the tasks edit exist, so their memories are not judged stale.
+    writeFileSync(join(dir, "a.ts"), "");
+    writeFileSync(join(dir, "b.ts"), "");
+    const REPO = { projectId: dir, repoRoot: dir };
     const task = (sessionId: string, file: string): AgentEvent[] => [
       event({ eventId: `${sessionId}1`, sessionId, eventType: "prompt", payload: { text: "fix the widget" } }),
       event({ eventId: `${sessionId}2`, sessionId, eventType: "tool_call", toolName: "edit", payload: { file } }),
@@ -216,7 +220,7 @@ describe("syncTraceIntoStore", () => {
     const store = await ProcedureStore.open(join(dir, "procedures.db"));
     const sync = async (events: AgentEvent[]) => {
       writeFileSync(tracePath, events.map((e) => JSON.stringify(e)).join("\n") + "\n");
-      await syncTraceIntoStore(store, tracePath, SCOPE);
+      await syncTraceIntoStore(store, tracePath, REPO);
     };
 
     await sync(task("s1", "a.ts"));
@@ -224,10 +228,10 @@ describe("syncTraceIntoStore", () => {
     await sync([...task("s1", "a.ts"), idle]);
     await sync([...task("s1", "a.ts"), idle, ...task("s2", "a.ts")]);
     expect(store.list().map((p) => p.id)).toEqual([first?.id]);
-    expect(store.listRuns("/x", "/x").map((run) => run.promotedProcedureId)).toEqual([first?.id, first?.id]);
+    expect(store.listRuns(dir, dir).map((run) => run.promotedProcedureId)).toEqual([first?.id, first?.id]);
 
     await sync([...task("s1", "a.ts"), idle, ...task("s2", "a.ts"), ...task("s3", "b.ts")]);
-    const active = store.list().filter((p) => p.lifecycleState === "verified");
+    const active = store.list().filter((p) => p.lifecycleState === "verified" || p.lifecycleState === "active");
     expect(active.map((p) => [p.version, p.supersedes, p.filesTouched])).toEqual([[2, first?.id, ["b.ts"]]]);
     store.close();
   });
@@ -257,7 +261,7 @@ describe("syncTraceIntoStore", () => {
 });
 
 describe("updateTrustFromRuns", () => {
-  it("counts a cheaper verified recall as a success and anything else as a failure, without double counting", async () => {
+  it("counts a cheaper verified recall as a success, an unverified one as a failure, and a costlier verified one as neither, without double counting", async () => {
     const store = await ProcedureStore.open(":memory:");
     const now = new Date().toISOString();
     const procedure: Procedure = {
@@ -273,7 +277,8 @@ describe("updateTrustFromRuns", () => {
     });
     store.insertRun(run("src", 12, { promotedProcedureId: "m1" }));
     store.insertRun(run("good", 6, { recalledProcedureId: "m1" }));
-    store.insertRun(run("bad", 14, { recalledProcedureId: "m1" }));
+    store.insertRun(run("costlier", 14, { recalledProcedureId: "m1" }));
+    store.insertRun(run("broke", 9, { recalledProcedureId: "m1", verificationStatus: "unverified" }));
     updateTrustFromRuns(store, SCOPE);
     updateTrustFromRuns(store, SCOPE);
     const trust = store.getById("m1")!.trust;

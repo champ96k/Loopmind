@@ -1,7 +1,5 @@
 // Decides whether a stored memory is worth adding to a prompt.
-import { existsSync } from "node:fs";
-import { resolve } from "node:path";
-import { intentTokens, recallProcedure, type Procedure } from "@loopmind/core";
+import { checkPreconditions, intentTokens, recallProcedure, type Procedure } from "@loopmind/core";
 import type { ProcedureStore } from "@loopmind/procedure-store";
 
 // Below this the task was already cheap. Controlled tests on tasks needing
@@ -37,9 +35,8 @@ export function chooseMemory(store: ProcedureStore, request: MemoryRequest): Pro
     const inConversation = [...versions].some((id) => id !== undefined && alreadyInjected.has(id));
     if (inConversation || sources.some((run) => run.sessionId === sessionId)) return true;
 
-    const files = procedure.filesTouched;
-    // A moved or deleted file means the recipe points at code that is no longer there.
-    if (files.some((file) => !existsSync(resolve(directory, file)))) return true;
+    // A moved file, a reworked pattern or a changed dependency means the recipe points at code that is not there.
+    if (!checkPreconditions(procedure, directory).ok) return true;
 
     // The most expensive source run is the one without help from memory.
     const originalCost = Math.max(0, ...sources.map((run) => run.toolCallCount));

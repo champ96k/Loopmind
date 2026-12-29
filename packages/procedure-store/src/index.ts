@@ -67,6 +67,7 @@ interface RunRow {
   promoted_procedure_id: string | null;
   recalled_procedure_id: string | null;
   source_trace_ref_json: string;
+  files_json?: string;
   created_at: string;
 }
 
@@ -83,8 +84,17 @@ function rowToRun(row: RunRow): Run {
     ...(row.promoted_procedure_id ? { promotedProcedureId: row.promoted_procedure_id } : {}),
     ...(row.recalled_procedure_id ? { recalledProcedureId: row.recalled_procedure_id } : {}),
     sourceTraceRef: JSON.parse(row.source_trace_ref_json) as Run["sourceTraceRef"],
+    ...(row.files_json && row.files_json !== "[]" ? { filesTouched: JSON.parse(row.files_json) as string[] } : {}),
     createdAt: row.created_at,
   };
+}
+
+export interface LifecycleLogEntry {
+  procedureId: string;
+  from: ProcedureLifecycleState;
+  to: ProcedureLifecycleState;
+  reason: string;
+  at: string;
 }
 
 export class ProcedureStore {
@@ -169,10 +179,70 @@ export class ProcedureStore {
     this.db.prepare("UPDATE procedures SET trust_json = ? WHERE id = ?").run(JSON.stringify(trust), id);
   }
 
-  setLifecycleState(id: string, state: ProcedureLifecycleState): void {
+  setLifecycleState(id: string, state: ProcedureLifecycleState, reason = "state set"): void {
+    const now = new Date().toISOString();
+    const current = (this.db.prepare("SELECT lifecycle_state FROM procedures WHERE id = ?").get(id) as { lifecycle_state: string } | undefined)?.lifecycle_state;
+    if (current === undefined || current === state) return;
+    this.db.prepare("UPDATE procedures SET lifecycle_state = ?, updated_at = ? WHERE id = ?").run(state, now, id);
     this.db
-      .prepare("UPDATE procedures SET lifecycle_state = ?, updated_at = ? WHERE id = ?")
-      .run(state, new Date().toISOString(), id);
+      .prepare("INSERT INTO lifecycle_log (procedure_id, from_state, to_state, reason, at) VALUES (?, ?, ?, ?, ?)")
+      .run(id, current, state, reason, now);
+  }
+
+  /** Every state change a procedure went through, oldest first. */
+  lifecycleLog(id: string): LifecycleLogEntry[] {
+    const rows = this.db
+      .prepare("SELECT procedure_id, from_state, to_state, reason, at FROM lifecycle_log WHERE procedure_id = ? ORDER BY id")
+      .all(id) as unknown as Array<{ procedure_id: string; from_state: string; to_state: string; reason: string; at: string }>;
+    return rows.map((r) => ({
+      procedureId: r.procedure_id,
+      from: r.from_state as ProcedureLifecycleState,
+      to: r.to_state as ProcedureLifecycleState,
+      reason: r.reason,
+      at: r.at,
+    }));
+  }
+
+  /** All versions of one procedure, oldest first: the chain of `supersedes` links through `id`, both directions. */
+  history(id: string): Procedure[] {
+    const start = this.getById(id);
+    if (!start) return [];
+    const chain: Procedure[] = [start];
+    for (let p: Procedure | undefined = start; p?.supersedes; ) {
+      p = this.getById(p.supersedes);
+      if (p) chain.unshift(p);
+    }
+    for (let next: Procedure | undefined = this.findSuperseding(start.id); next; next = this.findSuperseding(next.id)) {
+      chain.push(next);
+    }
+    return chain;
+  }
+
+  private findSuperseding(id: string): Procedure | undefined {
+    const row = this.db.prepare("SELECT * FROM procedures WHERE supersedes = ? ORDER BY version DESC LIMIT 1").get(id) as ProcedureRow | undefined;
+    return row ? rowToProcedure(row) : undefined;
+  }
+
+  /** `ok` when SQLite finds nothing wrong with the file. */
+  integrityCheck(): string {
+    const rows = this.db.prepare("PRAGMA integrity_check;").all() as Array<Record<string, string>>;
+    return rows.map((r) => Object.values(r)[0]).join("; ");
+  }
+
+  /** Writes a consistent copy of the whole store to `filePath` (which must not exist). */
+  backupTo(filePath: string): void {
+    this.db.exec(`VACUUM INTO '${filePath.replaceAll("'", "''")}';`);
+  }
+
+  /** Every run in the store, any project. */
+  listAllRuns(): Run[] {
+    const rows = this.db.prepare("SELECT * FROM runs ORDER BY created_at DESC").all() as unknown as RunRow[];
+    return rows.map(rowToRun);
+  }
+
+  /** Replaces a procedure's saved preconditions, for procedures stored before they were recorded. */
+  setPreconditions(id: string, preconditions: Procedure["preconditions"]): void {
+    this.db.prepare("UPDATE procedures SET preconditions_json = ? WHERE id = ?").run(JSON.stringify(preconditions), id);
   }
 
   /**
@@ -183,7 +253,7 @@ export class ProcedureStore {
   supersede(previousId: string, next: Procedure): void {
     this.db.exec("BEGIN;");
     try {
-      this.setLifecycleState(previousId, "superseded");
+      this.setLifecycleState(previousId, "superseded", `replaced by version ${next.version}`);
       this.insert(next);
       this.db.exec("COMMIT;");
     } catch (error) {
@@ -198,8 +268,8 @@ export class ProcedureStore {
         `INSERT INTO runs (
           id, project_id, repo_root, session_id, intent, verification_status,
           tool_call_count, event_count, token_usage_json,
-          promoted_procedure_id, recalled_procedure_id, source_trace_ref_json, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          promoted_procedure_id, recalled_procedure_id, source_trace_ref_json, files_json, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         run.id,
@@ -214,6 +284,7 @@ export class ProcedureStore {
         run.promotedProcedureId ?? null,
         run.recalledProcedureId ?? null,
         JSON.stringify(run.sourceTraceRef),
+        JSON.stringify(run.filesTouched ?? []),
         run.createdAt,
       );
   }

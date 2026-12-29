@@ -76,6 +76,23 @@ export const MIGRATIONS: Migration[] = [
       db.exec("ALTER TABLE procedures ADD COLUMN changes_json TEXT NOT NULL DEFAULT '[]';");
     },
   },
+  {
+    version: 5,
+    up: (db) => {
+      db.exec("ALTER TABLE runs ADD COLUMN files_json TEXT NOT NULL DEFAULT '[]';");
+      db.exec(`
+        CREATE TABLE lifecycle_log (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          procedure_id TEXT NOT NULL,
+          from_state TEXT NOT NULL,
+          to_state TEXT NOT NULL,
+          reason TEXT NOT NULL,
+          at TEXT NOT NULL
+        );
+        CREATE INDEX idx_lifecycle_log_procedure ON lifecycle_log (procedure_id);
+      `);
+    },
+  },
 ];
 
 /** Runs all migrations newer than the database's current user_version, in order. */

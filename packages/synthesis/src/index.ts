@@ -8,11 +8,14 @@ import { episodePrompt, segmentIntoTaskEpisodes, type TaskEpisode } from "./segm
 import { classifyVerification, type VerificationEvidence } from "./verification.js";
 import { pruneDeadEnds } from "./pruning.js";
 import { abstractToProcedure } from "./abstraction.js";
+import { refreshLifecycle } from "./lifecycle.js";
+import { changedFiles } from "./edits.js";
 
 export { segmentIntoTaskEpisodes, type TaskEpisode } from "./segmentation.js";
 export { classifyVerification, type VerificationEvidence } from "./verification.js";
 export { pruneDeadEnds } from "./pruning.js";
 export { abstractToProcedure } from "./abstraction.js";
+export { refreshLifecycle, staleRecallRate, type LifecycleChange } from "./lifecycle.js";
 
 export interface SynthesisResult {
   episode: TaskEpisode;
@@ -84,18 +87,28 @@ function episodeRecalledProcedureId(episode: TaskEpisode): string | undefined {
  * is already remembered is not stored twice: the same content keeps the
  * existing procedure, and different content replaces it as a new version.
  */
-function storeProcedure(store: ProcedureStore, next: Procedure, replacedRuns: Run[]): { id: string; isNew: boolean } {
+function storeProcedure(
+  store: ProcedureStore,
+  next: Procedure,
+  replacedRuns: Run[],
+  recalledId?: string,
+): { id: string; isNew: boolean } {
   const replacedIds = new Set(replacedRuns.map((run) => run.promotedProcedureId));
-  const previous = store
-    .listByProject(next.scope.projectId, next.scope.repoRoot)
-    .find((p) => p.lifecycleState === "verified" && (p.intentHash === next.intentHash || replacedIds.has(p.id)));
+  const live = (p: Procedure) => p.lifecycleState !== "superseded" && p.lifecycleState !== "rejected";
+  const candidates = store.listByProject(next.scope.projectId, next.scope.repoRoot).filter(live);
+  // A stale or degraded memory that this task recalled and then worked around is repaired by the new run:
+  // the new procedure becomes the next version and the old one stays on record as superseded.
+  const repairable = (p: Procedure) => p.id === recalledId && (p.lifecycleState === "stale" || p.lifecycleState === "degraded");
+  const previous = candidates.find((p) => p.intentHash === next.intentHash || replacedIds.has(p.id) || repairable(p));
   if (!previous) {
     store.insert(next);
     return { id: next.id, isNew: true };
   }
 
-  const content = (p: Procedure) => JSON.stringify([p.intentHash, p.steps, p.filesTouched, p.verification.command]);
-  if (content(previous) === content(next)) return { id: previous.id, isNew: false };
+  const content = (p: Procedure) => JSON.stringify([p.intentHash, p.steps, p.filesTouched, p.verification.command, p.changes ?? []]);
+  if (content(previous) === content(next) && previous.lifecycleState !== "stale" && previous.lifecycleState !== "degraded") {
+    return { id: previous.id, isNew: false };
+  }
   store.supersede(previous.id, { ...next, version: previous.version + 1, supersedes: previous.id });
   return { id: next.id, isNew: true };
 }
@@ -112,13 +125,22 @@ export function updateTrustFromRuns(store: ProcedureStore, scope: { projectId: s
     const originalCost = Math.max(0, ...runs.filter((r) => r.promotedProcedureId === procedure.id).map((r) => r.toolCallCount));
     const reuses = runs.filter((r) => r.recalledProcedureId === procedure.id);
     const successes = reuses.filter((r) => r.verificationStatus === "verified" && r.toolCallCount < originalCost).length;
-    const failures = reuses.length - successes;
+    // A reuse only counts against the memory when the failed task was about the same code. A run that failed after
+    // editing other files says nothing about this memory (related-failure attribution).
+    const failures = reuses.filter((r) => r.verificationStatus === "unverified" && touchesSameCode(r, procedure)).length;
     const prior = procedure.verification.relevanceChecked ? 0.6 : 0.4;
-    const confidence = Math.round(((prior * 2 + successes) / (2 + reuses.length)) * 100) / 100;
+    const confidence = Math.round(((prior * 2 + successes) / (2 + successes + failures)) * 100) / 100;
     const { trust } = procedure;
     if (trust.verifiedReuseSuccesses === successes && trust.verifiedReuseFailures === failures && trust.confidence === confidence) continue;
     store.setTrust(procedure.id, { ...trust, confidence, verifiedReuseSuccesses: successes, verifiedReuseFailures: failures });
   }
+}
+
+/** Whether a task edited any file the memory covers. Runs stored before files were recorded count as related. */
+export function touchesSameCode(run: Run, procedure: Procedure): boolean {
+  if (run.filesTouched === undefined) return true;
+  const covered = new Set(procedure.filesTouched);
+  return run.filesTouched.some((file) => covered.has(file));
 }
 
 export interface SyncResult {
@@ -220,7 +242,7 @@ export async function syncTraceIntoStore(
 
     const tokenUsage = episodeTokenUsage(result.episode, events);
     const recalledProcedureId = episodeRecalledProcedureId(result.episode);
-    const stored = result.procedure ? storeProcedure(store, result.procedure, overlapping) : undefined;
+    const stored = result.procedure ? storeProcedure(store, result.procedure, overlapping, recalledProcedureId) : undefined;
     if (stored?.isNew) promotedCount++;
     const run: Run = {
       id: randomUUID(),
@@ -233,6 +255,7 @@ export async function syncTraceIntoStore(
       ...(tokenUsage ? { tokenUsage } : {}),
       ...(stored ? { promotedProcedureId: stored.id } : {}),
       ...(recalledProcedureId ? { recalledProcedureId } : {}),
+      filesTouched: changedFiles(result.episode.events),
       sourceTraceRef: { traceFilePath: tracePath, eventIds: result.episode.events.map((e) => e.eventId) },
       createdAt,
     };
@@ -241,6 +264,7 @@ export async function syncTraceIntoStore(
   }
 
   updateTrustFromRuns(store, scope);
+  refreshLifecycle(store, scope);
 
   return {
     episodeCount: episodes.length,

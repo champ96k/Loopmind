@@ -1,7 +1,9 @@
 // Shared domain types and utilities used across the engine.
+export { buildPreconditions, checkPreconditions, declaredDependencies, patternPrecondition, type PreconditionCheck } from "./preconditions.js";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { checkPreconditions } from "./preconditions.js";
 
 /** Stable hash of a normalized intent string, used for exact-match recall. Must stay identical wherever a Procedure's intentHash is computed or queried. */
 export function hashIntent(intent: string): string {
@@ -21,7 +23,7 @@ export type ProcedureLifecycleState =
 export type VerificationStatus = "verified" | "partially_verified" | "unverified";
 
 export interface ProcedurePrecondition {
-  kind: "path_exists" | "file_hash" | "command_exists" | "config_key_exists" | "dependency_present" | "repo_identity";
+  kind: "path_exists" | "file_hash" | "command_exists" | "config_key_exists" | "dependency_present" | "dependency_version" | "pattern_present" | "repo_identity";
   value: string;
 }
 
@@ -108,6 +110,8 @@ export interface Run {
   /** Set if a procedure was handed to the agent before this run, for comparison. */
   recalledProcedureId?: string;
   sourceTraceRef: ProcedureSourceRef;
+  /** Files the task edited. Absent on runs stored before this was recorded. */
+  filesTouched?: string[];
   createdAt: string;
 }
 
@@ -171,16 +175,20 @@ const MIN_SHARED_TOKENS = 2;
  * recall-at-runtime (packages/adapter-opencode) so both agree on what
  * counts as "the same task."
  */
+/** A stale, degraded, superseded or rejected memory is never handed to an agent. */
+export function recallable(p: Procedure): boolean {
+  return p.lifecycleState === "verified" || p.lifecycleState === "active" || p.lifecycleState === "candidate";
+}
+
 export function recallProcedure(store: RecallableStore, request: RecallQuery): Procedure | undefined {
-  const usable = (p: Procedure) =>
-    p.lifecycleState !== "superseded" && p.lifecycleState !== "rejected" && !request.skip?.(p);
+  const usable = (p: Procedure) => recallable(p) && !request.skip?.(p);
 
   const exact = store.findByIntentHash(hashIntent(request.query)).find(usable);
   if (exact) return exact;
 
   const active = store
     .listByProject(request.projectId, request.repoRoot)
-    .filter((p) => p.lifecycleState !== "superseded" && p.lifecycleState !== "rejected")
+    .filter(recallable)
     .map((procedure) => ({ procedure, tokens: procedureTokens(procedure) }));
   const weight = (token: string) => {
     const containing = active.filter((candidate) => candidate.tokens.has(token)).length;
@@ -250,7 +258,7 @@ const MAX_AGENTS_CHARS = 1500;
 export function renderAgentsSection(procedures: Procedure[], repoRoot: string): string {
   const usable = procedures
     .filter((p) => (p.lifecycleState === "verified" || p.lifecycleState === "active") && p.scope.repoRoot === repoRoot)
-    .filter((p) => p.filesTouched.length > 0 && p.filesTouched.every((f) => existsSync(f.startsWith("/") ? f : join(repoRoot, f))))
+    .filter((p) => p.filesTouched.length > 0 && checkPreconditions(p, repoRoot).ok)
     .sort((a, b) => b.trust.confidence - a.trust.confidence || b.updatedAt.localeCompare(a.updatedAt));
 
   const entries = new Map<string, string>();

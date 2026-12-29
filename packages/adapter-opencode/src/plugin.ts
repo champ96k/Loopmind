@@ -19,6 +19,20 @@ const TRACE_DIR = ".loopmind/traces";
 const PROCEDURE_DB_FILE = ".loopmind/procedures.db";
 const STATE_FILE = ".loopmind/state.json";
 
+/**
+ * Loopmind is an add-on to the agent, so nothing it does may break the agent's own request. A hook that throws
+ * (a full disk, a locked database, a bug) is ignored and the agent carries on as if Loopmind were not there.
+ */
+export function guarded<I>(handler: (input: I) => Promise<void> | void): (input: I) => Promise<void> {
+  return async (input) => {
+    try {
+      await handler(input);
+    } catch {
+      // Intentionally ignored.
+    }
+  };
+}
+
 /** Read per event so `loopmind pause` takes effect in a session that is already running. */
 async function isPaused(directory: string): Promise<boolean> {
   try {
@@ -66,7 +80,8 @@ export default Plugin.define({
     const policy = await loadPolicy(join(directory, POLICY_FILE));
     const tracePath = join(directory, TRACE_DIR, "current.jsonl");
     const writer = new TraceWriter({ filePath: tracePath });
-    const procedureStore = await ProcedureStore.open(join(directory, PROCEDURE_DB_FILE));
+    // A damaged or locked database must not stop the agent: fall back to an empty in-memory store, which recalls nothing.
+    const procedureStore = await ProcedureStore.open(join(directory, PROCEDURE_DB_FILE)).catch(() => ProcedureStore.open(":memory:"));
     const scope = { projectId: directory, repoRoot: directory };
 
     const injectedBySession = new Map<string, Set<string>>();
@@ -85,12 +100,13 @@ export default Plugin.define({
           await recordEvent(adapter, writer, policy, directory, event);
         }
       } catch (error) {
-        if (!sessionEventsAbort.signal.aborted) throw error;
+        // The event stream ending or failing only stops session bookkeeping; it must never become an unhandled error.
+        void error;
       }
     })();
 
     const registrations = await Promise.all([
-      ctx.session.hook("prompt", async (input) => {
+      ctx.session.hook("prompt", guarded(async (input) => {
         // Sync first so a procedure promoted moments ago (even earlier in
         // this same session) is visible to recall immediately, not only
         // after the next manual `loopmind synthesize`.
@@ -146,8 +162,8 @@ export default Plugin.define({
         if (shouldCompact(messages) && !(await isPaused(directory))) {
           await ctx.session.compact({ sessionID: input.sessionID }).catch(() => {});
         }
-      }),
-      ctx.tool.hook("execute.before", async (input) => {
+      })),
+      ctx.tool.hook("execute.before", guarded(async (input) => {
         const changed = input.tool === "shell" && pipefailEnabled() && !(await isPaused(directory)) ? withPipefail(input.input) : undefined;
         // Recorded as the agent wrote it, plus a flag saying pipefail was applied, so the classifier knows a piped
         // check's exit code covers the whole pipeline.
@@ -161,8 +177,8 @@ export default Plugin.define({
           },
         });
         if (changed) input.input = { ...(input.input as object), ...changed };
-      }),
-      ctx.tool.hook("execute.after", async (input) => {
+      })),
+      ctx.tool.hook("execute.after", guarded(async (input) => {
         const pending = pendingBySession.get(input.sessionID);
         if (pending) {
           pending.calls++;
@@ -190,12 +206,12 @@ export default Plugin.define({
             exitCode: input.status === "completed" ? input.result.metadata?.exit : undefined,
           },
         });
-      }),
+      })),
       // Fires once the session finishes a round of model work, after the
       // assistant turn's token usage has actually settled on the session
       // record — tool.execute.after fires too early for that, see commit
       // history for the failed attempt to read tokens there.
-      ctx.session.hook("experimental.idle", async (input) => {
+      ctx.session.hook("experimental.idle", guarded(async (input) => {
         const info = await ctx.session.get({ sessionID: input.sessionID }).catch(() => undefined);
         if (!info) return;
         await recordEvent(adapter, writer, policy, directory, {
@@ -208,7 +224,7 @@ export default Plugin.define({
         if (!state || (await isPaused(directory)) || (await fingerprint(directory)) !== state) return;
         const report = reportFrom(await ctx.session.context({ sessionID: input.sessionID }).catch(() => []));
         if (report) await saveReport(directory, state, report);
-      }),
+      })),
     ]);
 
     return async () => {

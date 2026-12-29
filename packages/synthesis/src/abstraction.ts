@@ -1,7 +1,7 @@
 // Deterministic conversion of a pruned, verified episode into a Procedure.
 import { randomUUID } from "node:crypto";
 import type { AgentEvent } from "@loopmind/event-protocol";
-import { hashIntent, type Procedure } from "@loopmind/core";
+import { buildPreconditions, hashIntent, type Procedure } from "@loopmind/core";
 import { analyzeCheckCommand, splitCommand } from "./check-command.js";
 import { changedFiles, editChanges, readOnlyFiles } from "./edits.js";
 import { episodePrompt, type TaskEpisode } from "./segmentation.js";
@@ -45,6 +45,7 @@ export function abstractToProcedure(
   const intent = buildIntent(episode);
   const filesTouched = changedFiles(episode.events);
   const dependenciesTouched = uniqueDependencies(episode.events);
+  const changes = editChanges(episode.events);
   const now = new Date().toISOString();
 
   return {
@@ -56,14 +57,14 @@ export function abstractToProcedure(
     steps,
     filesTouched,
     filesRead: readOnlyFiles(episode.events, filesTouched, command),
-    changes: editChanges(episode.events),
+    changes,
     dependenciesTouched,
     verification: {
       command,
       exitCode: verification.exitCode,
       relevanceChecked: verification.relevanceChecked,
     },
-    preconditions: filesTouched.map((file) => ({ kind: "path_exists" as const, value: file })),
+    preconditions: buildPreconditions(filesTouched, changes, dependenciesTouched, scope.repoRoot),
     sourceTraceRefs: [{ traceFilePath, eventIds: episode.events.map((e) => e.eventId) }],
     trust: {
       confidence: verification.relevanceChecked ? 0.6 : 0.4,

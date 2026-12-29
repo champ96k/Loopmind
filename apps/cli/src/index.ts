@@ -4,11 +4,13 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { OpencodeAdapter } from "@loopmind/adapter-opencode";
 import type { AgentAdapter } from "@loopmind/adapter-sdk";
-import { AGENTS_START, mergeAgentsFile, recallProcedure, renderAgentsSection, renderProcedureNote, type ProcedureLifecycleState } from "@loopmind/core";
+import type { Procedure } from "@loopmind/core";
+import { AGENTS_START, checkPreconditions, mergeAgentsFile, recallProcedure, renderAgentsSection, renderProcedureNote, type ProcedureLifecycleState } from "@loopmind/core";
 import { readTrace } from "@loopmind/trace-store";
 import { ProcedureStore } from "@loopmind/procedure-store";
-import { syncTraceIntoStore } from "@loopmind/synthesis";
+import { refreshLifecycle, staleRecallRate, syncTraceIntoStore } from "@loopmind/synthesis";
 import { computeSavings, startDashboardServer } from "@loopmind/dashboard";
+import { backupProject, listBackups, recoverProject, restoreProject } from "./maintenance.js";
 import { closestCommand, createTheme, renderHelp, renderLogo, renderRows, VERSION, type CommandHelp, type StatusRow } from "./ui.js";
 
 const out = createTheme(process.stdout);
@@ -159,6 +161,27 @@ async function cmdDoctor(root: string): Promise<void> {
   const { skippedLines } = await readTrace(join(root, TRACE_FILE));
   if (skippedLines > 0) problems.push(`${skippedLines} malformed trace line(s) detected and skipped.`);
 
+  if (await readFile(join(root, PROCEDURE_DB_FILE)).then(() => true, () => false)) {
+    try {
+      const store = await ProcedureStore.open(join(root, PROCEDURE_DB_FILE));
+      try {
+        const verdict = store.integrityCheck();
+        if (verdict !== "ok") problems.push(`The memory database is damaged (${verdict}). Run \`loopmind recover\`.`);
+        const changes = refreshLifecycle(store, { projectId: root, repoRoot: root });
+        if (changes.length > 0) console.log(out.dim(`Lifecycle: ${changes.length} memory state(s) updated.`));
+        const all = store.listByProject(root, root);
+        const stale = all.filter((p) => p.lifecycleState === "stale").length;
+        if (stale > 0) problems.push(`${stale} memory(ies) are stale (their code changed) and will not be recalled until a new passing run repairs them.`);
+        const rate = staleRecallRate(store.listRuns(root, root), all, root);
+        if (rate.recalls >= 5 && rate.rate > 0.05) problems.push(`${Math.round(rate.rate * 100)}% of recalls handed out a memory that is now stale (guardrail: 5%).`);
+      } finally {
+        store.close();
+      }
+    } catch (error) {
+      problems.push(`The memory database cannot be opened (${error instanceof Error ? error.message : String(error)}). Run \`loopmind recover\`.`);
+    }
+  }
+
   for (const adapter of getAdapters()) {
     if (!(await adapter.detect())) continue;
     const health = await adapter.validateInstallation();
@@ -188,6 +211,7 @@ async function refreshAgentsFile(root: string, store: ProcedureStore, file = AGE
 async function cmdNotes(root: string, ...flags: string[]): Promise<void> {
   const store = await ProcedureStore.open(join(root, PROCEDURE_DB_FILE));
   try {
+    refreshLifecycle(store, { projectId: root, repoRoot: root });
     if (flags.includes("--print")) {
       console.log(renderAgentsSection(store.listByProject(root, root), root) || out.dim("No verified memories to write yet."));
       return;
@@ -371,13 +395,93 @@ async function cmdProcedureExplain(root: string, id?: string): Promise<void> {
           procedure.verification.relevanceChecked ? ", and the command plausibly covered the changed files." : "."
         }`,
     );
-    console.log(`${out.bold("Confidence:")} ${procedure.trust.confidence}`);
+    console.log(`${out.bold("State:")} ${lifecycle(procedure.lifecycleState)}  ${out.bold("Version:")} ${procedure.version}  ${out.bold("Confidence:")} ${procedure.trust.confidence}  ${out.dim(`(${procedure.trust.verifiedReuseSuccesses} good reuse, ${procedure.trust.verifiedReuseFailures} failed)`)}`);
+    const check = checkPreconditions(procedure, root);
+    console.log(`${out.bold("Still valid:")} ${check.ok ? out.good("yes") : out.bad("no")}${check.ok ? "" : ` ${out.dim(check.failed.map((f) => `${f.kind} ${f.value.slice(0, 60)}`).join("; "))}`}`);
+    for (const entry of store.lifecycleLog(procedure.id)) {
+      console.log(`  ${out.dim(entry.at.slice(0, 16).replace("T", " "))}  ${entry.from} -> ${entry.to}  ${out.dim(entry.reason)}`);
+    }
     for (const ref of procedure.sourceTraceRefs) {
       console.log(`${out.bold("Source trace:")} ${ref.traceFilePath} ${out.dim(`(${ref.eventIds.length} event(s))`)}`);
     }
   } finally {
     store.close();
   }
+}
+
+async function cmdProcedureHistory(root: string, id?: string): Promise<void> {
+  if (!id) {
+    console.error(`${err.bold("Usage")}  ${err.accent("loopmind procedure history")} ${err.dim("<id>")}`);
+    process.exitCode = 1;
+    return;
+  }
+  const store = await ProcedureStore.open(join(root, PROCEDURE_DB_FILE));
+  try {
+    const versions = store.history(id);
+    if (versions.length === 0) {
+      console.error(`${err.bad("✗")} No procedure found with id ${id}.`);
+      process.exitCode = 1;
+      return;
+    }
+    for (const p of versions) {
+      console.log(`v${p.version}  ${out.accent(p.id)}  ${lifecycle(p.lifecycleState)}  ${out.dim(p.createdAt.slice(0, 16).replace("T", " "))}  ${p.filesTouched.join(", ")}`);
+    }
+  } finally {
+    store.close();
+  }
+}
+
+/** Pins, unpins, rejects or restores a memory. Returns without changing anything when the id is unknown. */
+async function setUserVerdict(root: string, id: string | undefined, change: Partial<Pick<Procedure["trust"], "manualPin" | "manualRejection">>, done: string): Promise<void> {
+  const store = await ProcedureStore.open(join(root, PROCEDURE_DB_FILE));
+  try {
+    const procedure = id ? store.getById(id) : undefined;
+    if (!procedure) {
+      console.error(`${err.bad("✗")} No procedure found with id ${id ?? "(none given)"}.`);
+      process.exitCode = 1;
+      return;
+    }
+    store.setTrust(procedure.id, { ...procedure.trust, ...change });
+    if (change.manualRejection === false && procedure.lifecycleState === "rejected") store.setLifecycleState(procedure.id, "verified", "restored by the user");
+    refreshLifecycle(store, { projectId: root, repoRoot: root });
+    console.log(`${out.good("✓")} ${done}`);
+  } finally {
+    store.close();
+  }
+}
+
+const cmdProcedurePin = (root: string, id?: string) => setUserVerdict(root, id, { manualPin: true }, "Pinned: it stays in recall even if its code changes.");
+const cmdProcedureReject = (root: string, id?: string) => setUserVerdict(root, id, { manualRejection: true, manualPin: false }, "Rejected: it will not be recalled or written to AGENTS.md.");
+const cmdProcedureRestore = (root: string, id?: string) => setUserVerdict(root, id, { manualRejection: false }, "Restored.");
+
+async function cmdBackup(root: string): Promise<void> {
+  const target = await backupProject(root);
+  console.log(`${out.good("✓")} Backed up to ${target}`);
+}
+
+async function cmdRestore(root: string, from?: string): Promise<void> {
+  const target = from ?? (await listBackups(root)).at(-1);
+  if (!target) {
+    console.error(`${err.bad("✗")} No backup to restore. Pass a backup folder, or make one with \`loopmind backup\`.`);
+    process.exitCode = 1;
+    return;
+  }
+  try {
+    await restoreProject(root, target);
+    console.log(`${out.good("✓")} Restored from ${target}. The previous database was kept beside it.`);
+  } catch (error) {
+    console.error(`${err.bad("✗")} ${error instanceof Error ? error.message : String(error)}`);
+    process.exitCode = 1;
+  }
+}
+
+async function cmdRecover(root: string): Promise<void> {
+  const result = await recoverProject(root);
+  if (!result.damaged) {
+    console.log(`${out.good("✓")} The memory database is healthy.`);
+    return;
+  }
+  console.log(`${out.warn("!")} The database was damaged (${result.detail}). It was set aside and rebuilt from the trace: ${result.rebuiltRuns ?? 0} run(s), ${result.rebuiltMemories ?? 0} memory(ies). Pins and rejections were not recoverable.`);
 }
 
 async function cmdTraceShow(root: string): Promise<void> {
@@ -436,6 +540,13 @@ const COMMANDS: Command[] = [
   { name: "procedure list", group: "Memory", description: "List saved procedures", run: cmdProcedureList },
   { name: "procedure show", args: "<id>", group: "Memory", description: "Show a procedure's steps", run: cmdProcedureShow },
   { name: "procedure explain", args: "<id>", group: "Memory", description: "Show why a procedure was saved", run: cmdProcedureExplain },
+  { name: "procedure history", args: "<id>", group: "Memory", description: "Show every version of a procedure", run: cmdProcedureHistory },
+  { name: "procedure pin", args: "<id>", group: "Memory", description: "Keep a memory in recall even if its code changes", run: cmdProcedurePin },
+  { name: "procedure reject", args: "<id>", group: "Memory", description: "Never recall or write this memory again", run: cmdProcedureReject },
+  { name: "procedure restore", args: "<id>", group: "Memory", description: "Undo a rejection", run: cmdProcedureRestore },
+  { name: "backup", group: "Setup", description: "Save a copy of memories and trace", run: cmdBackup },
+  { name: "restore", args: "[folder]", group: "Setup", description: "Put a backup back (latest by default)", run: cmdRestore },
+  { name: "recover", group: "Setup", description: "Check the database; rebuild from the trace if damaged", run: cmdRecover },
   { name: "status", group: "View", description: "Show project, capture and agent state", run: cmdStatus },
   { name: "dashboard", group: "View", description: "Start the local web dashboard", run: cmdDashboard },
 ];
