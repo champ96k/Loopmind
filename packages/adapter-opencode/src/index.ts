@@ -1,7 +1,8 @@
 // OpenCode provider adapter.
 import { randomUUID } from "node:crypto";
+import { statSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AdapterCapabilities, AdapterHealth, AgentAdapter } from "@loopmind/adapter-sdk";
 import {
@@ -135,7 +136,8 @@ export class OpencodeAdapter implements AgentAdapter {
         if (!props || typeof props.sessionID !== "string" || typeof props.tool !== "string") return null;
         const toolInput =
           typeof props.input === "object" && props.input !== null ? (props.input as Record<string, unknown>) : undefined;
-        const file = toolInput ? extractFilePath(toolInput) : undefined;
+        const path = toolInput ? extractFilePath(toolInput) : undefined;
+        const file = path !== undefined && !isDirectory(resolve(base.repoRoot, path)) ? path : undefined;
         return {
           ...base,
           sessionId: props.sessionID,
@@ -148,7 +150,10 @@ export class OpencodeAdapter implements AgentAdapter {
       case "tool.execute.after": {
         const props = raw.properties as Record<string, unknown> | undefined;
         if (!props || typeof props.sessionID !== "string" || typeof props.tool !== "string") return null;
-        const resultStatus = props.status === "error" ? "error" : props.status === "completed" ? "success" : "unknown";
+        // OpenCode reports a shell command that ran but exited non-zero as "completed".
+        const exitCode = typeof props.exitCode === "number" ? props.exitCode : undefined;
+        const failed = props.status === "error" || (exitCode !== undefined && exitCode !== 0);
+        const resultStatus = failed ? "error" : props.status === "completed" ? "success" : "unknown";
         const tokenUsage = extractTokenUsage(props.tokenUsage);
         return {
           ...base,
@@ -156,6 +161,7 @@ export class OpencodeAdapter implements AgentAdapter {
           eventType: "tool_result",
           toolName: props.tool,
           resultStatus,
+          ...(exitCode !== undefined ? { exitCode } : {}),
           ...(tokenUsage ? { tokenUsage } : {}),
           payload: raw,
         };
@@ -203,12 +209,20 @@ function extractSessionId(raw: Record<string, unknown>, path: string): string | 
 
 const FILE_PATH_KEYS = ["path", "filePath", "file"];
 
-function extractFilePath(toolInput: Record<string, unknown>): string | undefined {
+export function extractFilePath(toolInput: Record<string, unknown>): string | undefined {
   for (const key of FILE_PATH_KEYS) {
     const value = toolInput[key];
     if (typeof value === "string") return value;
   }
   return undefined;
+}
+
+function isDirectory(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
 }
 
 /** Reads OpenCode's Session.Info.tokens shape ({ input, output, reasoning, cache: { read, write } }). */

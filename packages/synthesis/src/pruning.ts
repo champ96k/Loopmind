@@ -1,5 +1,6 @@
 // Conservative removal of clearly irrelevant dead ends from a verified episode.
 import type { AgentEvent } from "@loopmind/event-protocol";
+import { findResultIndex } from "./pairing.js";
 import type { TaskEpisode } from "./segmentation.js";
 
 /**
@@ -19,7 +20,7 @@ export function pruneDeadEnds(episode: TaskEpisode): TaskEpisode {
     const event = events[i];
     if (!event || event.eventType !== "tool_call") continue;
 
-    const resultIndex = findResultIndex(events, i, event);
+    const resultIndex = findResultIndex(events, i);
     if (resultIndex === undefined) continue;
 
     const result = events[resultIndex];
@@ -35,14 +36,6 @@ export function pruneDeadEnds(episode: TaskEpisode): TaskEpisode {
   }
 
   return { ...episode, events: events.filter((_, index) => !toDrop.has(index)) };
-}
-
-function findResultIndex(events: AgentEvent[], fromIndex: number, callEvent: AgentEvent): number | undefined {
-  for (let j = fromIndex + 1; j < events.length; j++) {
-    const candidate = events[j];
-    if (candidate && candidate.eventType === "tool_result" && candidate.toolName === callEvent.toolName) return j;
-  }
-  return undefined;
 }
 
 function fileOf(event: AgentEvent): string | undefined {

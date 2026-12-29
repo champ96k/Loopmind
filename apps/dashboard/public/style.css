@@ -123,7 +123,7 @@ h1 {
   border-bottom: 1px solid var(--border);
 }
 
-#runs-list, #procedures-list {
+#runs-list, #procedures-list, #home-recent-runs {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -201,7 +201,7 @@ h1 {
   word-break: break-word;
 }
 
-.files { font-size: 13px; color: var(--muted); word-break: break-all; }
+.files { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 
 .badge {
   display: inline-block;
@@ -213,6 +213,8 @@ h1 {
   color: var(--muted);
   white-space: nowrap;
 }
+
+.memory-item .badge { justify-self: start; align-self: flex-start; }
 
 .badge.too-long { color: var(--warn); border-color: #5a4a1f; }
 

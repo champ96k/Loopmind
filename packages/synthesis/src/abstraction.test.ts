@@ -111,12 +111,13 @@ describe("abstractToProcedure", () => {
     const events: AgentEvent[] = [
       event({ eventId: "e1", eventType: "prompt", payload: { text: "Same intent" } }),
       event({ eventId: "e2", eventType: "tool_call", toolName: "bash", arguments: { command: "pnpm test x" }, payload: { file: "x" } }),
-      event({ eventId: "e3", eventType: "tool_result", toolName: "bash", resultStatus: "success", payload: { file: "x" } }),
+      event({ eventId: "e3", eventType: "tool_result", toolName: "bash", resultStatus: "success", exitCode: 0, payload: { file: "x" } }),
     ];
     const ep: TaskEpisode = { sessionId: "s1", events };
     const verification = classifyVerification(ep);
     const a = abstractToProcedure(ep, verification, SCOPE, "/trace.jsonl");
     const b = abstractToProcedure(ep, verification, SCOPE, "/trace.jsonl");
+    expect(a?.intentHash).toBeDefined();
     expect(a?.intentHash).toBe(b?.intentHash);
   });
 });

@@ -141,4 +141,84 @@ describe("classifyVerification", () => {
     expect(result.command).toBeUndefined();
     expect(result.status).toBe("unverified");
   });
+
+  const verify = (id: string, callID: string) =>
+    event({
+      eventId: id,
+      eventType: "tool_call",
+      toolName: "shell",
+      arguments: { command: "node verify.js" },
+      payload: { file: "verify.js", properties: { callID } },
+    });
+  const result = (id: string, callID: string, exitCode?: number) =>
+    event({
+      eventId: id,
+      eventType: "tool_result",
+      toolName: "shell",
+      resultStatus: "success",
+      ...(exitCode !== undefined ? { exitCode } : {}),
+      payload: { properties: { callID } },
+    });
+
+  it("trusts a non-zero exit code over a success status", () => {
+    expect(classifyVerification(episode([verify("e1", "a"), result("e2", "a", 1)])).status).toBe("unverified");
+  });
+
+  it("does not verify without an observed exit code", () => {
+    expect(classifyVerification(episode([verify("e1", "a"), result("e2", "a")])).status).toBe("partially_verified");
+  });
+
+  it("pairs parallel calls with their own results", () => {
+    const ep = episode([verify("e1", "a"), result("e2", "other", 0), result("e3", "a", 1)]);
+    expect(classifyVerification(ep).status).toBe("unverified");
+  });
+
+  it("drops an earlier pass when the same command later fails", () => {
+    const ep = episode([verify("e1", "a"), result("e2", "a", 0), verify("e3", "b"), result("e4", "b", 1)]);
+    expect(classifyVerification(ep).status).toBe("unverified");
+  });
+
+  const statusOf = (command: string) =>
+    classifyVerification(
+      episode([
+        event({ eventId: "e1", eventType: "tool_call", toolName: "shell", arguments: { command }, payload: { file: "verify_a.js" } }),
+        event({ eventId: "e2", eventType: "tool_result", toolName: "shell", resultStatus: "success", exitCode: 0 }),
+      ]),
+    ).status;
+
+  it.each([
+    "cat verify_a.js",
+    "ls; echo ---; cat verify_a.js | head -20",
+    "grep -n 'x|y' verify_a.js",
+    "git diff verify_a.js",
+    "for f in a.js verify_a.js; do echo $f; cat $f; done",
+    "test -f verify_a.js",
+    "npm install vitest verify_a.js",
+    'echo "a && node verify_a.js"',
+  ])("does not count a command that only mentions a check: %s", (command) => {
+    expect(statusOf(command)).toBe("unverified");
+  });
+
+  it.each([
+    "node verify_a.js",
+    "cd pkg && CI=1 node verify_a.js 2>&1",
+    "cat package.json; node verify_a.js",
+    "node verify_a.js && echo ok",
+    "(cd pkg && node verify_a.js);",
+    "sleep 1 | node verify_a.js",
+  ])("verifies when exit 0 proves the check passed: %s", (command) => {
+    expect(statusOf(command)).toBe("verified");
+  });
+
+  it.each([
+    "node verify_a.js; echo done",
+    "node verify_a.js | tail -5",
+    "node verify_a.js || true",
+    "node verify_a.js &",
+    "! node verify_a.js",
+    "for f in 1 2; do node verify_a.js; done",
+    "cat verify_a.js && pnpm test",
+  ])("only partially verifies when exit 0 or relevance is not proven: %s", (command) => {
+    expect(statusOf(command)).toBe("partially_verified");
+  });
 });

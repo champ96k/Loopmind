@@ -43,7 +43,7 @@ export function synthesizeProcedures(
 
     const pruned = pruneDeadEnds(episode);
     const procedure = abstractToProcedure(pruned, verification, scope, traceFilePath);
-    return { episode: pruned, verification, procedure };
+    return { episode, verification, procedure };
   });
 }
 

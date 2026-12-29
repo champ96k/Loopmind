@@ -160,4 +160,24 @@ describe("syncTraceIntoStore", () => {
     expect(runs[0]?.recalledProcedureId).toBe("p1");
     store.close();
   });
+
+  it("counts failed tool calls in a verified run even though the procedure omits them", async () => {
+    dir = mkdtempSync(join(tmpdir(), "loopmind-sync-test-"));
+    const tracePath = join(dir, "current.jsonl");
+    const shell = { sessionId: "s1", toolName: "shell" };
+    const events: AgentEvent[] = [
+      event({ eventId: "e1", sessionId: "s1", eventType: "prompt", payload: { text: "fix it" } }),
+      event({ ...shell, eventId: "e2", eventType: "tool_call", arguments: { command: "grep nothing a.ts" } }),
+      event({ ...shell, eventId: "e3", eventType: "tool_result", resultStatus: "error", exitCode: 1 }),
+      event({ ...shell, eventId: "e4", eventType: "tool_call", arguments: { command: "node verify.js" }, payload: { file: "verify.js" } }),
+      event({ ...shell, eventId: "e5", eventType: "tool_result", resultStatus: "success", exitCode: 0 }),
+    ];
+    writeFileSync(tracePath, events.map((e) => JSON.stringify(e)).join("\n") + "\n");
+
+    const store = await ProcedureStore.open(join(dir, "procedures.db"));
+    await syncTraceIntoStore(store, tracePath, SCOPE);
+    expect(store.listRuns(SCOPE.projectId, SCOPE.repoRoot)[0]?.toolCallCount).toBe(2);
+    expect(store.list()[0]?.steps).toEqual(["Run `node verify.js`."]);
+    store.close();
+  });
 });

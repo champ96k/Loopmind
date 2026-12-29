@@ -29,8 +29,8 @@ npm link
 This puts `loopmind` on your PATH, resolving to `apps/cli/dist/index.js`. Confirm it works:
 
 ```
-loopmind
-# Usage: loopmind <init|install|uninstall|status|pause|resume|doctor|trace show|synthesize|...>
+loopmind --version
+loopmind --help
 ```
 
 Rebuild (`pnpm build` from the repo root) after pulling changes; the link always points at `dist/`.
@@ -73,7 +73,7 @@ Now use `opencode` normally on that project. Every tool call, prompt, and sessio
 Confirm capture actually worked before trusting it — config looking right is not evidence:
 
 ```
-loopmind status   # "Trace events recorded: N" with N > 0
+loopmind status   # "Events  ● N recorded" with N > 0
 loopmind trace show
 ```
 

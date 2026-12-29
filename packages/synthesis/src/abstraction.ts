@@ -29,7 +29,9 @@ export function abstractToProcedure(
   scope: { projectId: string; repoRoot: string },
   traceFilePath: string,
 ): Procedure | null {
-  if (verification.status !== "verified" || verification.command === undefined) return null;
+  if (verification.status !== "verified" || verification.command === undefined || verification.exitCode === undefined) {
+    return null;
+  }
 
   const steps = buildSteps(episode.events);
   if (steps.length === 0) return null;
@@ -50,7 +52,7 @@ export function abstractToProcedure(
     dependenciesTouched,
     verification: {
       command: verification.command,
-      exitCode: verification.exitCode ?? 0,
+      exitCode: verification.exitCode,
       relevanceChecked: verification.relevanceChecked,
     },
     preconditions: filesTouched.map((file) => ({ kind: "path_exists" as const, value: file })),

@@ -1,6 +1,8 @@
 // Classifies a task episode's verification strength from trace evidence.
 import type { AgentEvent } from "@loopmind/event-protocol";
 import type { VerificationStatus } from "@loopmind/core";
+import { analyzeCheckCommand } from "./check-command.js";
+import { findResultIndex } from "./pairing.js";
 import type { TaskEpisode } from "./segmentation.js";
 
 export interface VerificationEvidence {
@@ -14,12 +16,6 @@ export interface VerificationEvidence {
   relevanceChecked: boolean;
 }
 
-// \b fails to close after "verify"/"check"/"test" when the next character is
-// "_" (e.g. "verify_widget.js"), since "_" counts as a word character to \b.
-// (?=[^a-z]|$) accepts any non-letter (including "_") or end-of-string instead.
-const VERIFICATION_COMMAND_PATTERN =
-  /\b(test|verify|check|vitest|jest|mocha|pnpm run build|npm run build|yarn build|tsc|lint|eslint|typecheck|flutter analyze|flutter test|dart analyze|dart test)(?=[^a-z]|$)/i;
-
 function extractCommandText(event: AgentEvent): string | undefined {
   const args = event.arguments;
   if (args && typeof args.command === "string") return args.command;
@@ -30,12 +26,13 @@ function extractCommandText(event: AgentEvent): string | undefined {
  * Classifies verification strength for one episode by scanning for
  * recognized verification commands and their outcomes:
  *
- * - verified: a recognized command ran, succeeded, and its text plausibly
- *   targets a file the episode changed.
+ * - verified: a recognized command ran, its exit code 0 proves it passed,
+ *   and its own text plausibly targets a file the episode changed.
  * - partially_verified: a recognized command ran and succeeded, but
- *   relevance to changed files could not be confirmed; or a recognized
+ *   its exit code or relevance to changed files could not be confirmed; or a recognized
  *   command ran with no confirmable outcome.
- * - unverified: no recognized verification evidence exists.
+ * - unverified: no recognized verification evidence exists, or the same
+ *   command failed after an earlier pass.
  *
  * Never infers a command's identity, relevance, or exit status from
  * absent data — each field is only set from evidence actually present
@@ -50,12 +47,13 @@ export function classifyVerification(episode: TaskEpisode): VerificationEvidence
     if (!event || (event.eventType !== "tool_call" && event.eventType !== "verification")) continue;
 
     const commandText = extractCommandText(event);
-    if (commandText !== undefined && !VERIFICATION_COMMAND_PATTERN.test(commandText)) continue;
+    if (commandText !== undefined && !analyzeCheckCommand(commandText).runsCheck) continue;
     if (commandText === undefined && event.eventType !== "verification") continue;
 
     const outcome = findOutcome(episode.events, i, event);
     const candidate = evidenceFor(commandText, outcome, changedFiles);
-    if (rank(candidate.status) > rank(best.status)) best = candidate;
+    const passNowFails = outcome?.succeeded === false && commandText !== undefined && commandText === best.command;
+    if (passNowFails || rank(candidate.status) > rank(best.status)) best = candidate;
   }
 
   return best;
@@ -81,13 +79,13 @@ function evidenceFor(
   }
 
   const withExit = outcome.exitCode !== undefined ? { exitCode: outcome.exitCode } : {};
-  const relevanceChecked =
-    command !== undefined && changedFiles.length > 0 && commandTargetsAnyFile(command, changedFiles);
+  const provenChecks = command !== undefined ? analyzeCheckCommand(command).provenByExitZero : [];
+  const relevanceChecked = provenChecks.some((check) => commandTargetsAnyFile(check, changedFiles));
 
   return {
     ...base,
     ...withExit,
-    status: relevanceChecked ? "verified" : "partially_verified",
+    status: relevanceChecked && outcome.exitCode === 0 ? "verified" : "partially_verified",
     relevanceChecked,
   };
 }
@@ -109,18 +107,13 @@ function findOutcome(
     };
   }
 
-  for (let j = fromIndex + 1; j < events.length; j++) {
-    const candidate = events[j];
-    if (!candidate) continue;
-    if (candidate.eventType !== "tool_result") continue;
-    if (candidate.toolName !== callEvent.toolName) continue;
-    if (candidate.resultStatus === undefined && candidate.exitCode === undefined) return undefined;
-    return {
-      succeeded: candidate.resultStatus === "success" || candidate.exitCode === 0,
-      ...(candidate.exitCode !== undefined ? { exitCode: candidate.exitCode } : {}),
-    };
-  }
-  return undefined;
+  const resultIndex = findResultIndex(events, fromIndex);
+  const result = resultIndex !== undefined ? events[resultIndex] : undefined;
+  if (!result || (result.resultStatus === undefined && result.exitCode === undefined)) return undefined;
+  return {
+    succeeded: result.exitCode !== undefined ? result.exitCode === 0 : result.resultStatus === "success",
+    ...(result.exitCode !== undefined ? { exitCode: result.exitCode } : {}),
+  };
 }
 
 function filesTouchedBy(episode: TaskEpisode): string[] {

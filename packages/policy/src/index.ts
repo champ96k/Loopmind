@@ -113,9 +113,10 @@ const WHOLE_MATCH_SECRET_PATTERNS: RegExp[] = [
 ];
 
 // key=value secret assignments (api_key=..., token: "...", password=...) — the
-// key/operator prefix (capture group 1) is preserved, only the value is redacted.
+// key/operator prefix (capture group 1, including env-style names such as
+// OPENAI_API_KEY) is preserved, only the value is redacted.
 const KEY_VALUE_SECRET_PATTERN =
-  /\b((?:api[_-]?key|secret|token|password|passwd)\s*[:=]\s*)(['"]?)([^\s'",}]{4,})\2/gi;
+  /\b((?:\w*[_-])?(?:api[_-]?key|secret|secret[_-]access[_-]key|token|password|passwd)\s*[:=]\s*)(['"]?)([^\s'",}]{4,})\2/gi;
 
 const REDACTED = "[REDACTED]";
 
@@ -129,7 +130,7 @@ export function redactSecrets(input: string): string {
   return output;
 }
 
-const SECRET_KEY_PATTERN = /^(api[_-]?key|secret|token|password|passwd)$/i;
+const SECRET_KEY_PATTERN = /^(?:\w*[_-])?(?:api[_-]?key|secret|secret[_-]access[_-]key|token|password|passwd)$/i;
 
 /** Recursively redacts secret-shaped string values within an object, preserving structure. */
 export function redactSecretsDeep<T>(value: T): T {
@@ -149,9 +150,13 @@ export function redactSecretsDeep<T>(value: T): T {
   return value;
 }
 
-/** Matches a repo-relative path against the policy's exclude glob patterns. */
+/**
+ * Matches a repo-relative path against the policy's exclude glob patterns.
+ * A pattern without a slash matches the file name at any depth, as in .gitignore.
+ */
 export function isExcluded(relativePath: string, policy: CapturePolicy): boolean {
-  return policy.exclude.some((pattern) => globMatch(pattern, relativePath));
+  const name = relativePath.slice(relativePath.lastIndexOf("/") + 1);
+  return policy.exclude.some((pattern) => globMatch(pattern, pattern.includes("/") ? relativePath : name));
 }
 
 function globMatch(pattern: string, path: string): boolean {

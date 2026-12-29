@@ -298,7 +298,7 @@ function renderHome(stats, runs) {
     mostRepeated.innerHTML = `
       <div style="padding: 16px;">
         <div class="title">${escapeHtml(stats.mostSimilarIntentGroup.intent)}</div>
-        <p class="files">Matched by wording to ${stats.mostSimilarIntentGroup.runCount} runs — a proxy for "most repeated task," since there's no recall-at-runtime history to count actual reuse yet.</p>
+        <p class="files">Matched by wording to ${stats.mostSimilarIntentGroup.runCount} runs.</p>
       </div>
     `;
   } else {
