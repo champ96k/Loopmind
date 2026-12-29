@@ -43,6 +43,15 @@
     },
     {
       "path": "../../packages/adapter-claude-code"
+    },
+    {
+      "path": "../../packages/adapter-codex"
+    },
+    {
+      "path": "../../packages/adapter-cursor"
+    },
+    {
+      "path": "../../packages/agent-hooks"
     }
   ]
 }

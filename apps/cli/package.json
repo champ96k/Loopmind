@@ -15,8 +15,11 @@
   },
   "dependencies": {
     "@loopmind/adapter-claude-code": "workspace:*",
+    "@loopmind/adapter-codex": "workspace:*",
+    "@loopmind/adapter-cursor": "workspace:*",
     "@loopmind/adapter-opencode": "workspace:*",
     "@loopmind/adapter-sdk": "workspace:*",
+    "@loopmind/agent-hooks": "workspace:*",
     "@loopmind/core": "workspace:*",
     "@loopmind/dashboard": "workspace:*",
     "@loopmind/event-protocol": "workspace:*",

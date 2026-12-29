@@ -35,6 +35,9 @@
       "path": "./packages/capture"
     },
     {
+      "path": "./packages/agent-hooks"
+    },
+    {
       "path": "./packages/retrieval"
     },
     {

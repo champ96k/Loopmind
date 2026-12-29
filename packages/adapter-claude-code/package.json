@@ -12,12 +12,12 @@
   },
   "dependencies": {
     "@loopmind/adapter-sdk": "workspace:*",
-    "@loopmind/capture": "workspace:*",
+    "@loopmind/agent-hooks": "workspace:*",
+    "@loopmind/event-protocol": "workspace:*"
+  },
+  "devDependencies": {
     "@loopmind/core": "workspace:*",
-    "@loopmind/event-protocol": "workspace:*",
-    "@loopmind/policy": "workspace:*",
     "@loopmind/procedure-store": "workspace:*",
-    "@loopmind/retrieval": "workspace:*",
     "@loopmind/synthesis": "workspace:*",
     "@loopmind/trace-store": "workspace:*"
   }

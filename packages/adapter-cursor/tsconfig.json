@@ -4,10 +4,15 @@
     "outDir": "dist",
     "rootDir": "src"
   },
-  "include": ["src"],
+  "include": [
+    "src"
+  ],
   "references": [
     {
       "path": "../../packages/adapter-sdk"
+    },
+    {
+      "path": "../../packages/agent-hooks"
     },
     {
       "path": "../../packages/event-protocol"

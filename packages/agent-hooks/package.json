@@ -1,0 +1,24 @@
+{
+  "name": "@loopmind/agent-hooks",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -p . --noEmit",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {
+    "@loopmind/adapter-sdk": "workspace:*",
+    "@loopmind/capture": "workspace:*",
+    "@loopmind/core": "workspace:*",
+    "@loopmind/event-protocol": "workspace:*",
+    "@loopmind/policy": "workspace:*",
+    "@loopmind/procedure-store": "workspace:*",
+    "@loopmind/retrieval": "workspace:*",
+    "@loopmind/synthesis": "workspace:*",
+    "@loopmind/trace-store": "workspace:*"
+  }
+}

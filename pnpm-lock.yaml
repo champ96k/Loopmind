@@ -215,12 +215,21 @@ importers:
       '@loopmind/adapter-claude-code':
         specifier: workspace:*
         version: link:../../packages/adapter-claude-code
+      '@loopmind/adapter-codex':
+        specifier: workspace:*
+        version: link:../../packages/adapter-codex
+      '@loopmind/adapter-cursor':
+        specifier: workspace:*
+        version: link:../../packages/adapter-cursor
       '@loopmind/adapter-opencode':
         specifier: workspace:*
         version: link:../../packages/adapter-opencode
       '@loopmind/adapter-sdk':
         specifier: workspace:*
         version: link:../../packages/adapter-sdk
+      '@loopmind/agent-hooks':
+        specifier: workspace:*
+        version: link:../../packages/agent-hooks
       '@loopmind/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -290,24 +299,19 @@ importers:
       '@loopmind/adapter-sdk':
         specifier: workspace:*
         version: link:../adapter-sdk
-      '@loopmind/capture':
+      '@loopmind/agent-hooks':
         specifier: workspace:*
-        version: link:../capture
-      '@loopmind/core':
-        specifier: workspace:*
-        version: link:../core
+        version: link:../agent-hooks
       '@loopmind/event-protocol':
         specifier: workspace:*
         version: link:../event-protocol
-      '@loopmind/policy':
+    devDependencies:
+      '@loopmind/core':
         specifier: workspace:*
-        version: link:../policy
+        version: link:../core
       '@loopmind/procedure-store':
         specifier: workspace:*
         version: link:../procedure-store
-      '@loopmind/retrieval':
-        specifier: workspace:*
-        version: link:../retrieval
       '@loopmind/synthesis':
         specifier: workspace:*
         version: link:../synthesis
@@ -320,18 +324,50 @@ importers:
       '@loopmind/adapter-sdk':
         specifier: workspace:*
         version: link:../adapter-sdk
+      '@loopmind/agent-hooks':
+        specifier: workspace:*
+        version: link:../agent-hooks
       '@loopmind/event-protocol':
         specifier: workspace:*
         version: link:../event-protocol
+    devDependencies:
+      '@loopmind/core':
+        specifier: workspace:*
+        version: link:../core
+      '@loopmind/procedure-store':
+        specifier: workspace:*
+        version: link:../procedure-store
+      '@loopmind/synthesis':
+        specifier: workspace:*
+        version: link:../synthesis
+      '@loopmind/trace-store':
+        specifier: workspace:*
+        version: link:../trace-store
 
   packages/adapter-cursor:
     dependencies:
       '@loopmind/adapter-sdk':
         specifier: workspace:*
         version: link:../adapter-sdk
+      '@loopmind/agent-hooks':
+        specifier: workspace:*
+        version: link:../agent-hooks
       '@loopmind/event-protocol':
         specifier: workspace:*
         version: link:../event-protocol
+    devDependencies:
+      '@loopmind/core':
+        specifier: workspace:*
+        version: link:../core
+      '@loopmind/procedure-store':
+        specifier: workspace:*
+        version: link:../procedure-store
+      '@loopmind/synthesis':
+        specifier: workspace:*
+        version: link:../synthesis
+      '@loopmind/trace-store':
+        specifier: workspace:*
+        version: link:../trace-store
 
   packages/adapter-opencode:
     dependencies:
@@ -374,6 +410,36 @@ importers:
       '@loopmind/event-protocol':
         specifier: workspace:*
         version: link:../event-protocol
+
+  packages/agent-hooks:
+    dependencies:
+      '@loopmind/adapter-sdk':
+        specifier: workspace:*
+        version: link:../adapter-sdk
+      '@loopmind/capture':
+        specifier: workspace:*
+        version: link:../capture
+      '@loopmind/core':
+        specifier: workspace:*
+        version: link:../core
+      '@loopmind/event-protocol':
+        specifier: workspace:*
+        version: link:../event-protocol
+      '@loopmind/policy':
+        specifier: workspace:*
+        version: link:../policy
+      '@loopmind/procedure-store':
+        specifier: workspace:*
+        version: link:../procedure-store
+      '@loopmind/retrieval':
+        specifier: workspace:*
+        version: link:../retrieval
+      '@loopmind/synthesis':
+        specifier: workspace:*
+        version: link:../synthesis
+      '@loopmind/trace-store':
+        specifier: workspace:*
+        version: link:../trace-store
 
   packages/capture:
     dependencies:

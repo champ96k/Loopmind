@@ -4,6 +4,8 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ClaudeCodeAdapter } from "@loopmind/adapter-claude-code";
+import { CodexAdapter } from "@loopmind/adapter-codex";
+import { CursorAdapter } from "@loopmind/adapter-cursor";
 import { OpencodeAdapter } from "@loopmind/adapter-opencode";
 import type { AgentAdapter } from "@loopmind/adapter-sdk";
 import type { Procedure } from "@loopmind/core";
@@ -33,7 +35,7 @@ interface State {
 
 function getAdapters(): AgentAdapter[] {
   const hookCommand = `node ${join(dirname(fileURLToPath(import.meta.url)), "hook.js")}`;
-  return [new OpencodeAdapter(), new ClaudeCodeAdapter({ hookCommand })];
+  return [new OpencodeAdapter(), new ClaudeCodeAdapter({ hookCommand }), new CodexAdapter({ hookCommand }), new CursorAdapter({ hookCommand })];
 }
 
 async function readState(root: string): Promise<State> {
@@ -192,7 +194,7 @@ async function cmdDoctor(root: string): Promise<void> {
     if (!(await adapter.detect())) continue;
     const health = await adapter.validateInstallation();
     if (!health.installed) problems.push(`[${adapter.id}] not installed.`);
-    problems.push(...health.warnings.map((w) => `[${adapter.id}] ${w}`));
+    problems.push(...health.warnings.filter((w) => !w.startsWith("Note:")).map((w) => `[${adapter.id}] ${w}`));
   }
 
   if (problems.length === 0) {

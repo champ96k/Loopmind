@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import type { AdapterCapabilities, AdapterHealth, AgentAdapter } from "@loopmind/adapter-sdk";
 import { AGENT_EVENT_SCHEMA_VERSION, CAPTURE_POLICY_VERSION, type AgentEvent, type TokenUsage } from "@loopmind/event-protocol";
 
-export { runHook } from "./hook.js";
+export { claudeDialect, runHook } from "./dialect.js";
 export { sessionUsage } from "./transcript.js";
 
 /** Claude Code tool names mapped to the names the rest of Loopmind (synthesis, dashboard) already understands. */
@@ -71,7 +71,7 @@ function isDirectory(path: string): boolean {
 }
 
 export interface ClaudeCodeOptions {
-  /** The command that runs the hook entry point; the event name is appended. For example `node /path/to/cli/dist/hook.js`. */
+  /** The command that runs the hook entry point; the agent and event name are appended. For example `node /path/to/cli/dist/hook.js`. */
   hookCommand?: string;
 }
 
@@ -95,7 +95,7 @@ export class ClaudeCodeAdapter implements AgentAdapter {
     for (const event of HOOK_EVENTS) {
       const entries = (hooks[event] ?? []).filter((entry) => !entry.hooks.some((h) => isOurs(h.command)));
       const needsMatcher = event === "PreToolUse" || event === "PostToolUse" || event === "PostToolUseFailure";
-      entries.push({ ...(needsMatcher ? { matcher: "*" } : {}), hooks: [{ type: "command", command: `${HOOK_MARKER} ${this.hookCommand} ${event}` }] });
+      entries.push({ ...(needsMatcher ? { matcher: "*" } : {}), hooks: [{ type: "command", command: `${HOOK_MARKER} ${this.hookCommand} claude ${event}` }] });
       hooks[event] = entries;
     }
     settings.hooks = hooks;

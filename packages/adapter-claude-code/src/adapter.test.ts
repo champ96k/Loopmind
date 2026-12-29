@@ -59,7 +59,7 @@ describe("install and uninstall", () => {
     expect(installed.hooks.Stop).toHaveLength(2);
     expect(installed.hooks.PreToolUse).toHaveLength(1);
     expect(installed.hooks.PreToolUse[0].matcher).toBe("*");
-    expect(installed.hooks.PreToolUse[0].hooks[0].command).toBe("LOOPMIND_HOOK=1 node /x/hook.js PreToolUse");
+    expect(installed.hooks.PreToolUse[0].hooks[0].command).toBe("LOOPMIND_HOOK=1 node /x/hook.js claude PreToolUse");
     expect(Object.keys(installed.hooks).sort()).toEqual([...HOOK_EVENTS].sort());
     expect(await adapter().validateInstallation()).toMatchObject({ installed: true, warnings: [] });
 
