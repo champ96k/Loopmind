@@ -2,21 +2,18 @@
  
 > Living tracker. Update as you build. Companion to Loopmind PRD v1.0 and Roadmap v1.0.
  
-**Current phase:** Phase 1 — Synthesis and manual recall
-**Status:** In progress: one exit criterion open (pass rate)
-**Last updated:** 2026-12-29 (saved project report for repeat overview questions; Phase 1 criteria reviewed)
+**Current phase:** Phases 1–4 built; waiting on real-use evidence (Phase 5 backend skipped by decision)
+**Status:** All development work except the backend is done and tested (243 tests). What is left needs real projects, not code.
+**Last updated:** 2026-12-29 (Phases 2–4 and packaging built)
  
 ---
  
 ## Current focus
- 
-Max three items. If there are more than three, you are not focused.
- 
-- [ ] Find a task class with real exploration cost and repeat the controlled recall test on it (same second task with and without memory, several repeats)
-- [ ] Close the last Phase 1 criterion: with and without memory on at least 3 different tasks, checked by verifiers the agent cannot edit
-- [ ] One week of normal use on real projects, then read "Context sent" per task, recalls used, and any wrong or unhelpful notes
-- [ ] Commit the 2026-12-29 work
- 
+
+- [ ] One week of normal use on real projects with `loopmind synthesize`, `loopmind notes` and `loopmind report --days 7`; then read context per task, notes used, and any wrong or unhelpful note
+- [ ] Decide the license (`docs/EDITIONS.md` has the open question)
+- [ ] Run the two risk tests that were built but not run: `AB_RISK=unrelated` (a note on an unrelated task) and `AB_RISK=wrong` (a note that no longer matches the code)
+
 ---
  
 ## Scoreboard
@@ -191,6 +188,8 @@ Revised estimate: 3–4 weeks of evenings, not one weekend. Then one week of dai
  
 ### Phase 1 — Synthesis and manual recall
  
+**Update 2026-12-29 (evidence):** the biggest saving is not recall injection but generated notes in `AGENTS.md`. Three-arm test on one task class, 18 pairs: hand-written AGENTS.md −55% context and 3.7 tool calls vs 11.1; Loopmind recall injection −16%; Loopmind-generated notes −44% median, 3.8 calls, 18 of 18 pairs cheaper, 100% pass. Mid-run injection −18% median context, prompt-time injection −3%. Rewording the note more firmly did not move savings and was reverted. Verified-rate fix: a piped check (`cmd | tail`) now counts as verified when the agent ran it with `pipefail` (recorded in the trace); in the youtubeflix data, 16 of 24 unverified runs were analysis tasks with no edit and 7 hid the exit status behind a pipe. Savings are measured on one task class; other classes are untested.
+
 **Deliverables**
 - [x] Task segmentation — `packages/synthesis/src/segmentation.ts`; splits on session boundaries and on prompts that follow activity, collapses empty consecutive prompts, biased toward over-splitting per PRD ("preserve uncertain boundaries")
 - [x] Verification classifier (verified / partially verified / unverified) — `packages/synthesis/src/verification.ts`; recognizes test/build/lint/typecheck command text and tool_result/verification outcomes, never infers a command or exit status that isn't literally present in the trace
@@ -236,56 +235,62 @@ Not one of the PRD's phases; added to make runs and procedures inspectable. A lo
 - [ ] Natural-language "ask about your runs" query box — not built, out of scope for this pass
  
 ### Phase 2 — Automatic retrieval and injection
- 
+
 **Deliverables**
-- [ ] Exact + FTS5 + local vector retrieval, fused with RRF
-- [ ] Resident ONNX embedding model, with lexical fallback
-- [ ] Cheap ranking signals
-- [ ] Automatic injection for the first adapter
-- [ ] One shared retrieval core for MCP and auto-injection
-- [x] `loopmind recall <task>` (2026-12-29; `loopmind procedure explain` already existed)
-- [ ] Latency benchmark in CI
- 
+- [x] Exact + FTS5 + local vector retrieval, fused with RRF — `packages/retrieval` (k=60); vector-only matches must clear a calibrated cosine gate and a margin over the runner-up, so unrelated tasks stay silent
+- [x] Local embedding model with lexical fallback — ONNX via `@huggingface/transformers` (opt-in: `loopmind semantic on`, ~25 MB download); default is a hashing embedder. *Hooks are separate short-lived processes, so the opt-in model is loaded per use (first load about 22 s, then about 2 ms per embedding in a long-lived process)*
+- [x] Cheap ranking signals — trust and recency
+- [x] Automatic injection for the first adapter — OpenCode plugin (mid-run by default; `LOOPMIND_INJECT=prompt|off`)
+- [x] One shared retrieval core for MCP and auto-injection — `Retriever`, `recallHybrid`, `chooseMemory`
+- [x] `loopmind recall <task>` (with `--explain`)
+- [x] Latency benchmark in CI — `packages/retrieval/src/latency.test.ts`, `packages/trace-store/src/latency.test.ts`, run by `.github/workflows/ci.yml` (CI itself has not run yet: no remote)
+
+**Retrieval accuracy** (`tests/retrieval/run.ts`, labeled set): lexical only: same-wording 8/8, reworded 0/7, unrelated tasks silent 10/10. Hybrid with ONNX: 8/8, 4/7, 10/10, at 3 ms per query. The reworded set is small (7), and 3 of 7 still miss.
+
 **Exit criteria**
-- [ ] Recall p95 under 60 ms on reference hardware
-- [ ] Hook overhead still in budget
-- [ ] Pass rate equal or better than baseline
-- [ ] Token reduction measured on the full set *and* per task class
-- [ ] Unfavourable task classes reported, not hidden
- 
-> This is where the primary goal is proved or disproved. If it fails, investigate — do not relax the benchmark.
- 
+- [ ] Recall p95 under 60 ms on reference hardware *(guard tests pass on this Mac; no separate reference hardware, so not ticked)*
+- [x] Hook overhead still in budget — hybrid query about 3 ms; the plugin fails safe and never blocks the agent (resilience tests)
+- [x] Pass rate equal or better than baseline — 100% in every notes and recall arm above
+- [ ] Token reduction measured on the full set *and* per task class — measured on one task class only
+- [x] Unfavourable task classes reported, not hidden — field-threading showed no reproducible benefit; the unrelated and wrong-note risk tests are built but not run
+
+> This is where the primary goal is proved or disproved. It is proved for one task class (−44% context with generated notes) and not yet for others.
+
 ### Phase 3 — Invalidation, trust, recovery
- 
-- [ ] Dependency-specific preconditions (not just repo SHA)
-- [ ] Lifecycle states: candidate → verified → active → degraded → stale → superseded → rejected
-- [ ] Trust scoring (start simple; no Thompson sampling until justified)
-- [ ] Related-failure attribution
-- [ ] Versioned auto-repair
-- [ ] Backup, restore, crash recovery, reprocessing
- 
-**Exit criteria**
-- [ ] A relevant refactor suppresses the procedure
-- [ ] An unrelated refactor does not
-- [ ] A new successful trace creates a replacement version
-- [ ] Old versions remain auditable
-- [ ] Stale recall rate within guardrail
-- [ ] Agent works normally when Loopmind is stopped
- 
+
+- [x] Dependency-specific preconditions — `packages/core/src/preconditions.ts`: path_exists, pattern_present, dependency_version, dependency_present, file_hash
+- [x] Lifecycle states — `packages/synthesis/src/lifecycle.ts`: verified, active, degraded, stale, rejected, pinned (plus superseded through versions); every change is logged (`lifecycle_log`)
+- [x] Trust scoring — simple counts of verified reuse successes and failures; no Thompson sampling
+- [x] Related-failure attribution — a failure counts against a memory only if the run touched the same code (`Run.filesTouched`)
+- [x] Versioned auto-repair — a new run supersedes a stale or degraded recalled memory
+- [x] Backup, restore, crash recovery, reprocessing — `loopmind backup|restore|recover`, `synthesize --rebuild`
+
+**Exit criteria** (each covered by a scenario test)
+- [x] A relevant refactor suppresses the procedure
+- [x] An unrelated refactor does not
+- [x] A new successful trace creates a replacement version
+- [x] Old versions remain auditable (`procedure history`)
+- [x] Stale recall rate within guardrail (`doctor` reports it)
+- [x] Agent works normally when Loopmind is stopped (plugin and hook resilience tests)
+
+*These are unit and scenario tests on synthetic and fixture data. They have not been through a week of real use.*
+
 ### Phase 4 — Multi-agent
- 
-- [ ] Adapter 1 hardened
-- [ ] Adapter 2
-- [ ] Adapter 3
-- [ ] Adapter 4
-- [ ] Shared contract tests, compatibility matrix
-- [ ] Cross-agent reuse benchmark
- 
+
+- [x] Adapter 1 hardened — OpenCode: fail-safe plugin, in-memory fallback, resilience tests
+- [x] Adapter 2 — Claude Code (`packages/adapter-claude-code`): hooks, mid-run injection, token usage from the transcript; end-to-end test of a full session
+- [x] Adapter 3 — Codex (`packages/adapter-codex`): hooks in `.codex/hooks.json`, per-request token usage
+- [x] Adapter 4 — Cursor (`packages/adapter-cursor`): observing hooks only (never the gating `preToolUse`), context after a tool result
+- [x] Shared contract tests, compatibility matrix — `tests/adapter-contract/contract.test.ts` and the table in `README.md`
+- [x] Cross-agent reuse test — a fix learned in Claude Code is handed to Codex and Cursor (functional test, not a token benchmark)
+
+**Caveat:** the Codex and Cursor adapters were written from their public docs and tested with sample payloads. They have not been run against live Codex or Cursor sessions. Codex's response format for shell exit codes is undocumented, so an unknown exit stays unknown (it never counts as verified). Cursor reports no token counts, so savings there are not measured. `pipefail` is not applied on Claude Code (it would bypass the permission prompt).
+
 **Exit criteria**
-- [ ] Two different agents create and reuse procedures in one project
-- [ ] Unsupported capabilities degrade gracefully
-- [ ] Project boundaries enforced
- 
+- [x] Two different agents create and reuse procedures in one project (cross-agent test)
+- [x] Unsupported capabilities degrade gracefully (Cursor without token counts; Codex unknown exit status; context falls back to mid-run when an agent cannot take it at the prompt)
+- [x] Project boundaries enforced (retrieval is scoped to project and repo; covered since Phase 1)
+
 ### Phase 5 — Team sharing
  
 - [ ] Backend, Postgres + pgvector, authz
@@ -300,9 +305,9 @@ Not one of the PRD's phases; added to make runs and procedures inspectable. A lo
  
 ### Phase 6 — Packaging and monetization
  
-- [ ] npm package, docs site, quick start
+- [x] Quick start — `README.md` (npm publish and a docs site not done; package is still `private`)
 - [ ] License decision made and reviewed
-- [ ] Edition boundaries defined
+- [x] Edition boundaries drafted — `docs/EDITIONS.md` (needs your review)
 - [ ] Willingness-to-pay validated on collaboration and governance, not on the local store
  
 ---
@@ -393,6 +398,7 @@ One line per session. Date, what moved, what you learned. Keep it short enough t
 | 2026-12-29 | Fixed capture, verification and pause bugs; checked the dashboard in a browser; ran the first controlled recall test | Without a control, normal run-to-run variation looks like savings. The dashboard's "saved" numbers have the same weakness: they compare against an earlier similar run, not the same task without memory |
 | 2026-12-29 | Rebuilt recall (verification rule, matching, note, cost gates), fixed per-task token counts, tested live with `opencode run --standalone` | Naming the changed file lets the agent skip the search. `--standalone` loads a rebuilt plugin without restarting the background service |
 | 2026-12-29 | First real use (`youtubeflix-extension`): dashboard now names its project, refreshes itself, explains why a task was not saved, and refuses to start in a folder that is not set up; added early compaction | The dashboard looked empty because it had been started in the wrong folder. Real traces keep finding rules that hand-written ones miss |
+| 2026-12-29 | Phases 2–4 and packaging built in one pass: hybrid retrieval, lifecycle and recovery, adapters for Claude Code, Codex and Cursor on one hook runner, contract tests, README | Found while smoke-testing that the Cursor adapter silently dropped every event (the runner sends canonical names, the adapter only knew Cursor's); the contract test now checks that prompts and tool calls actually reach the trace |
 | 2026-12-29 | Saved project report for repeat overview questions; fixed "continue" becoming a memory title; reviewed Phase 1 exit criteria | A real repeat of the trademark task received its memory, the first recall in real use. Whether it saved anything is not yet measured |
  
  
