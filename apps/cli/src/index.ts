@@ -73,7 +73,8 @@ async function cmdInstall(root: string, ...rest: string[]): Promise<void> {
   }
 
   // `loopmind install claude-code` connects that agent even where it has left no trace in the project yet.
-  const wanted = rest[0];
+  const all = rest.includes("--all") || rest[0] === "all";
+  const wanted = rest.find((arg) => !arg.startsWith("--") && arg !== "all");
   const adapters = getAdapters();
   if (wanted && !adapters.some((a) => a.id === wanted)) {
     console.error(`${err.bad("✗")} Unknown agent "${wanted}". Choose one of: ${adapters.map((a) => a.id).join(", ")}.`);
@@ -83,7 +84,7 @@ async function cmdInstall(root: string, ...rest: string[]): Promise<void> {
   let installedAny = false;
   for (const adapter of adapters) {
     if (wanted && adapter.id !== wanted) continue;
-    const detected = wanted ? true : await adapter.detect();
+    const detected = wanted || all ? true : await adapter.detect();
     if (!detected) {
       console.log(`${out.bad("✗")} ${adapter.id} ${out.dim("not detected, skipping")}`);
       continue;
@@ -109,6 +110,12 @@ async function cmdInstall(root: string, ...rest: string[]): Promise<void> {
     console.log(out.dim("No supported agents detected in this project."));
     console.log(out.dim(`Connect one by name: loopmind install ${adapters.map((a) => a.id).join(" | ")}`));
   }
+}
+
+/** One step for a new project: set it up, then connect every agent found (or all four with --all). */
+async function cmdSetup(root: string, ...rest: string[]): Promise<void> {
+  await cmdInit(root);
+  await cmdInstall(root, ...rest);
 }
 
 async function cmdUninstall(_root: string): Promise<void> {
@@ -219,6 +226,7 @@ async function cmdDoctor(root: string): Promise<void> {
     console.log(`${out.good("✓")} No problems found.`);
   } else {
     for (const problem of problems) console.log(`${out.bad("✗")} ${problem}`);
+    process.exitCode = 1;
   }
 }
 
@@ -606,7 +614,8 @@ interface Command extends CommandHelp {
 
 const COMMANDS: Command[] = [
   { name: "init", group: "Setup", description: "Set up Loopmind in this project", run: cmdInit },
-  { name: "install", args: "[agent]", group: "Setup", description: "Connect Loopmind to your coding agent", run: cmdInstall },
+  { name: "setup", args: "[--all]", group: "Setup", description: "init + install in one step (--all connects every supported agent)", run: cmdSetup },
+  { name: "install", args: "[agent|--all]", group: "Setup", description: "Connect Loopmind to your coding agent", run: cmdInstall },
   { name: "uninstall", group: "Setup", description: "Disconnect Loopmind from your coding agent", run: cmdUninstall },
   { name: "doctor", group: "Setup", description: "Check for setup problems", run: cmdDoctor },
   { name: "pause", group: "Capture", description: "Stop recording agent activity", run: cmdPause },

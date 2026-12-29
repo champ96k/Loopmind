@@ -1,0 +1,27 @@
+:root {
+  --ifm-color-primary: #0f766e;
+  --ifm-color-primary-dark: #0d6b64;
+  --ifm-color-primary-darker: #0d6560;
+  --ifm-color-primary-darkest: #0a524e;
+  --ifm-color-primary-light: #118179;
+  --ifm-color-primary-lighter: #128780;
+  --ifm-color-primary-lightest: #15a198;
+  --ifm-code-font-size: 92%;
+}
+[data-theme="dark"] {
+  --ifm-color-primary: #2dd4bf;
+  --ifm-color-primary-dark: #1fcfb9;
+  --ifm-color-primary-darker: #1ec4af;
+  --ifm-color-primary-darkest: #19a190;
+  --ifm-color-primary-light: #4bd9c6;
+  --ifm-color-primary-lighter: #58dccb;
+  --ifm-color-primary-lightest: #7fe5d7;
+}
+.hero-home { padding: 4.5rem 1rem 3rem; text-align: center; }
+.hero-home h1 { font-size: 3rem; margin-bottom: 0.5rem; }
+.hero-home p { font-size: 1.25rem; max-width: 40rem; margin: 0 auto 1.5rem; color: var(--ifm-color-emphasis-700); }
+.hero-actions { display: flex; gap: 0.75rem; justify-content: center; flex-wrap: wrap; }
+.install-box { max-width: 34rem; margin: 2rem auto 0; text-align: left; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1rem; max-width: 64rem; margin: 2rem auto 4rem; padding: 0 1rem; }
+.card-box { border: 1px solid var(--ifm-color-emphasis-300); border-radius: 10px; padding: 1.25rem; }
+.card-box h3 { margin-top: 0; }

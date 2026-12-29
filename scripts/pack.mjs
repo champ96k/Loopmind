@@ -32,12 +32,15 @@ writeFileSync(`${out}/package.json`, JSON.stringify({
   version: root.version,
   license: "MIT",
   author: "Tushar Nikam",
-  description: "Procedural memory for coding agents: learns verified task procedures from agent sessions and hands them to the next session.",
+  description: "Procedural memory for coding agents. Remembers the fixes that passed a check and hands them to the next session. Works with Claude Code, OpenCode, Codex and Cursor.",
   type: "module",
   bin: { loopmind: "dist/index.js", "loopmind-mcp": "dist/mcp-server.js" },
   files: ["dist", "plugin", "public", "README.md", "LICENSE"],
   engines: { node: ">=22.5" },
-  keywords: ["coding-agent", "claude-code", "opencode", "codex", "cursor", "memory", "mcp"],
+  keywords: ["coding-agent", "ai-agent", "agent-memory", "claude-code", "opencode", "codex", "cursor", "mcp", "developer-tools", "token-savings", "context", "cli"],
+  // Set these when publishing, once the docs site and repository have addresses.
+  ...(process.env.LOOPMIND_HOMEPAGE ? { homepage: process.env.LOOPMIND_HOMEPAGE } : {}),
+  ...(process.env.LOOPMIND_REPO ? { repository: { type: "git", url: process.env.LOOPMIND_REPO }, bugs: { url: `${process.env.LOOPMIND_REPO.replace(/\.git$/, "")}/issues` } } : {}),
   optionalDependencies: { "@huggingface/transformers": "^3.0.0" },
 }, null, 2) + "\n");
 process.stdout.write(`built ${out}\n`);

@@ -8,3 +8,6 @@ dist/
 !tests/**/*.jsonl
 coverage/
 release/
+website/build/
+website/.docusaurus/
+website/node_modules/
