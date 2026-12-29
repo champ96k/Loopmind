@@ -97,4 +97,31 @@ describe("segmentIntoTaskEpisodes", () => {
     const episodes = segmentIntoTaskEpisodes(events);
     expect(episodes).toHaveLength(2);
   });
+
+  it("keeps 'continue' with the task it continues, even when it touches new files", () => {
+    const at = (eventId: string, eventType: AgentEvent["eventType"], payload: Record<string, unknown>): AgentEvent => ({
+      schemaVersion: 1,
+      provider: "opencode",
+      sessionId: "s1",
+      projectId: "",
+      repoRoot: "/x",
+      timestamp: "2026-12-29T00:00:00.000Z",
+      capturePolicyVersion: 1,
+      eventId,
+      eventType,
+      payload,
+    });
+    const episodes = segmentIntoTaskEpisodes([
+      at("p1", "prompt", { text: "fix the security issues" }),
+      at("t1", "tool_call", { file: "a.ts" }),
+      at("p2", "prompt", { text: "Continue." }),
+      at("t2", "tool_call", { file: "b.ts" }),
+      at("p3", "prompt", { text: "fix the trademark name" }),
+      at("r3", "recall", { procedureId: "p" }),
+    ]);
+    expect(episodes.map((e) => [e.promptEventId, e.events.length])).toEqual([
+      ["p1", 4],
+      ["p3", 2],
+    ]);
+  });
 });

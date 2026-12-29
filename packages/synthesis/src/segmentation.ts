@@ -8,6 +8,20 @@ export interface TaskEpisode {
   events: AgentEvent[];
 }
 
+/** The prompt that opened the episode. Later ones are follow-ups such as "now run the tests". */
+export function episodePrompt(episode: TaskEpisode): string | undefined {
+  const prompt =
+    episode.events.find((e) => e.eventId === episode.promptEventId) ?? episode.events.find((e) => e.eventType === "prompt");
+  return typeof prompt?.payload.text === "string" ? prompt.payload.text.trim() : undefined;
+}
+
+// Prompts that only tell the agent to carry on. They do not name a new task.
+const CARRY_ON_PATTERN = /^(yes|ok|okay|sure|continue|proceed|go on|go ahead|do it|try again|retry)( (please|now|proceed|continue))?[\s.!]*$/i;
+
+function carriesOn(event: AgentEvent): boolean {
+  return typeof event.payload.text === "string" && CARRY_ON_PATTERN.test(event.payload.text.trim());
+}
+
 /**
  * Splits events into episodes at session boundaries and at every prompt
  * event. Splitting on every prompt is deliberately conservative: without
@@ -32,7 +46,7 @@ export function segmentIntoTaskEpisodes(events: AgentEvent[]): TaskEpisode[] {
       episodes.push(current);
     }
 
-    if (event.eventType === "prompt") {
+    if (event.eventType === "prompt" && !(carriesOn(event) && current.promptEventId !== undefined)) {
       const hasActivity = current.events.some((e) => e.eventType === "tool_call" || e.eventType === "tool_result");
       if (!hasActivity && current.promptEventId !== undefined) {
         // No actions taken since the last prompt: this prompt replaces it
@@ -85,6 +99,8 @@ function mergeFollowUps(episodes: TaskEpisode[]): TaskEpisode[] {
       previous !== undefined &&
       previous.sessionId === episode.sessionId &&
       previousFiles.size > 0 &&
+      // A prompt that was given its own memory was recognized as a task of its own.
+      !episode.events.some((e) => e.eventType === "recall") &&
       [...episodeFiles].every((file) => previousFiles.has(file));
 
     if (isFollowUp && previous) {

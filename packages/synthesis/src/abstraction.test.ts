@@ -30,6 +30,7 @@ describe("abstractToProcedure", () => {
   it("builds steps, intent, and verification only from trace evidence", () => {
     const events: AgentEvent[] = [
       event({ eventId: "e1", eventType: "prompt", payload: { text: "Fix the auth token refresh bug" } }),
+      event({ eventId: "e1b", eventType: "tool_call", toolName: "edit", payload: { file: "src/auth/oauth.ts" } }),
       event({
         eventId: "e2",
         eventType: "tool_call",
@@ -93,6 +94,7 @@ describe("abstractToProcedure", () => {
   it("deduplicates repeated commands and preserves first-seen order", () => {
     const events: AgentEvent[] = [
       event({ eventId: "e1", eventType: "prompt", payload: { text: "Verify twice" } }),
+      event({ eventId: "e1b", eventType: "tool_call", toolName: "edit", payload: { file: "lib/a.dart" } }),
       event({ eventId: "e2", eventType: "tool_call", toolName: "bash", arguments: { command: "flutter analyze lib/a.dart" } }),
       event({ eventId: "e3", eventType: "tool_result", toolName: "bash", resultStatus: "success" }),
       event({ eventId: "e4", eventType: "tool_call", toolName: "bash", arguments: { command: "flutter test" } }),
@@ -110,6 +112,7 @@ describe("abstractToProcedure", () => {
   it("produces the same intentHash for the same intent text", () => {
     const events: AgentEvent[] = [
       event({ eventId: "e1", eventType: "prompt", payload: { text: "Same intent" } }),
+      event({ eventId: "e1b", eventType: "tool_call", toolName: "edit", payload: { file: "x" } }),
       event({ eventId: "e2", eventType: "tool_call", toolName: "bash", arguments: { command: "pnpm test x" }, payload: { file: "x" } }),
       event({ eventId: "e3", eventType: "tool_result", toolName: "bash", resultStatus: "success", exitCode: 0, payload: { file: "x" } }),
     ];
@@ -119,5 +122,45 @@ describe("abstractToProcedure", () => {
     const b = abstractToProcedure(ep, verification, SCOPE, "/trace.jsonl");
     expect(a?.intentHash).toBeDefined();
     expect(a?.intentHash).toBe(b?.intentHash);
+  });
+
+  it("titles the memory with the task, not a follow-up, and keeps only useful steps and changed files", () => {
+    const shell = (id: string, command: string) => [
+      event({ eventId: id, eventType: "tool_call", toolName: "shell", arguments: { command } }),
+      event({ eventId: `${id}-result`, eventType: "tool_result", toolName: "shell", exitCode: 0 }),
+    ];
+    const ep: TaskEpisode = {
+      sessionId: "s1",
+      promptEventId: "p1",
+      events: [
+        event({ eventId: "p1", eventType: "prompt", payload: { text: "Fix token refresh dropping the user id" } }),
+        ...shell("a", "ls -la && git status; find . -type f | head"),
+        ...shell("b", "grep -rn refresh src"),
+        ...shell("c", `node -e "${"x".repeat(300)}"`),
+        event({ eventId: "r", eventType: "tool_call", toolName: "read", payload: { file: "README.md" } }),
+        event({ eventId: "w", eventType: "tool_call", toolName: "edit", payload: { file: "src/auth.ts" } }),
+        event({ eventId: "p2", eventType: "prompt", payload: { text: "now run the tests to confirm" } }),
+        ...shell("d", "pnpm test"),
+      ],
+    };
+    const procedure = abstractToProcedure(ep, classifyVerification(ep), SCOPE, "/trace.jsonl");
+    expect(procedure?.intent).toBe("Fix token refresh dropping the user id");
+    expect(procedure?.steps).toEqual(["Run `grep -rn refresh src`.", "Run `pnpm test`."]);
+    expect(procedure?.filesTouched).toEqual(["src/auth.ts"]);
+  });
+
+  it("keeps only the check from a long command line", () => {
+    const command = `${"echo checking the listing; ".repeat(10)}zsh release/build.sh`;
+    const ep: TaskEpisode = {
+      sessionId: "s1",
+      events: [
+        event({ eventId: "w", eventType: "tool_call", toolName: "edit", payload: { file: "a.ts" } }),
+        event({ eventId: "c", eventType: "tool_call", toolName: "shell", arguments: { command } }),
+        event({ eventId: "r", eventType: "tool_result", toolName: "shell", exitCode: 0 }),
+      ],
+    };
+    const procedure = abstractToProcedure(ep, classifyVerification(ep), SCOPE, "/trace.jsonl");
+    expect(procedure?.verification.command).toBe("zsh release/build.sh");
+    expect(procedure?.steps).toEqual(["Run `zsh release/build.sh`."]);
   });
 });

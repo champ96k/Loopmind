@@ -88,7 +88,7 @@ loopmind procedure show <id>
 loopmind procedure explain <id>
 ```
 
-Only episodes classified `verified` (a recognized verification command succeeded, and plausibly covers the files touched) get promoted into the procedure store at `.loopmind/procedures.db`.
+Only episodes classified `verified` (a recognized verification command exited 0 after the last file edit, and no other check was left failing) get promoted into the procedure store at `.loopmind/procedures.db`.
 
 ## Manual recall via MCP
 
@@ -100,24 +100,16 @@ node /path/to/Loopmind/apps/mcp-server/dist/index.js
 
 run with `cwd` set to the project whose `.loopmind/procedures.db` you want to query. It does an exact intent-hash match first, then a lexical fallback scoped to the same project — and returns nothing rather than a weak guess.
 
-## Everything else (daemon, embeddings, retrieval, auto-injection)
+## What happens automatically
 
-Not built yet — those are Phase 2+. See `PROGRESS.md` for the full phase gate.
+The OpenCode plugin does these without any command:
 
-## How to complete Phase 1
+- Gives the agent a short note when a task resembles an earlier one that passed its check: the check command and the files changed.
+- Saves the answer to an overview question such as "check progress", and reuses it while the code is unchanged (git projects only).
+- Asks OpenCode to summarize a session once it sends over 50k tokens per request, when your next prompt arrives.
 
-Phase 1's code is done, tested, and green (`pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm benchmark`), **and capture against a live OpenCode 2 session is now proven working** — not just unit-tested. The first real, live-captured, `verified` procedure has been synthesized from a real project. What's still open is **evidence at scale, not code** — four exit criteria in `PROGRESS.md` need real numbers from sustained real usage before Phase 1 can be called done:
+`loopmind pause` turns all three off, along with recording. Embeddings, a daemon and team sharing are not built.
 
-1. **Median procedure size** — one real procedure exists; no median yet.
-2. **Manual recall measurably reduces turns or tool calls** — never been compared on a real repeat task.
-3. **Pass rate does not regress** — no baseline-vs-with-procedures comparison has been run.
-4. **Synthesis cost / break-even repeat count** — not yet reported (synthesis is deterministic right now, so marginal cost is ~0, but this still needs stating with real numbers).
+## Phase 1 status
 
-To close these out:
-
-1. Follow "Connect a project to OpenCode" above on a project you actually work in.
-2. Do normal engineering tasks with OpenCode for a while — at least a few that end in a passing verification command (test, build, lint, typecheck, or — for Flutter/Dart — `flutter analyze`/`flutter test`/`dart analyze`/`dart test`).
-3. Run `loopmind synthesize` and confirm real procedures get promoted (`loopmind procedure list`). Note: the verification classifier's relevance check needs the verification command to literally mention the file(s) touched (e.g. `flutter analyze lib/foo.dart`, not just `flutter analyze`) to reach `verified` rather than `partially_verified`.
-4. When a similar task comes up again, manually pull the procedure (`loopmind procedure show <id>` or `loopmind_recall` over MCP) and feed it to the agent. Compare roughly how many turns/tool calls it took with vs. without.
-5. Record what you observe — even rough numbers — in `PROGRESS.md`'s Scoreboard and Phase 1 exit criteria. Don't tick a box without a number behind it.
-6. If manual recall doesn't noticeably help, fix the abstraction (`packages/synthesis`) before touching Phase 2's automatic retrieval/injection — that's an explicit rule in the roadmap, not a suggestion.
+One exit criterion is open: the pass rate must not regress with memory. See "Current focus" in `PROGRESS.md`.

@@ -188,6 +188,10 @@ async function cmdSynthesize(root: string): Promise<void> {
         `${out.good(`${result.verifiedCount} verified`)}, ${out.warn(`${result.partiallyVerifiedCount} partially verified`)}, ${out.bad(`${result.unverifiedCount} unverified`)}.`,
     );
     console.log(`${result.promotedCount > 0 ? out.good("✓") : out.dim("●")} ${out.bold(String(result.promotedCount))} procedure(s) promoted to the store.`);
+    if (result.verifiedCount === 0) {
+      console.log(out.dim("A task becomes a memory when it edits files and a test, build, lint or typecheck then passes."));
+    }
+    console.log(`${out.dim("See them with")} ${out.accent("loopmind procedure list")} ${out.dim("or")} ${out.accent("loopmind dashboard")}`);
   } finally {
     store.close();
   }
@@ -282,6 +286,13 @@ async function cmdTraceShow(root: string): Promise<void> {
 }
 
 async function cmdDashboard(root: string): Promise<void> {
+  if (!(await readState(root)).initialized) {
+    console.error(`${err.bad("✗")} Loopmind is not set up in ${root}, so there is nothing to show.`);
+    console.error(`Run ${err.accent("loopmind dashboard")} inside the project you work on, or ${err.accent("loopmind init")} to set this one up.`);
+    process.exitCode = 1;
+    return;
+  }
+
   const { url, close } = await startDashboardServer({
     procedureDbPath: join(root, PROCEDURE_DB_FILE),
     tracePath: join(root, TRACE_FILE),

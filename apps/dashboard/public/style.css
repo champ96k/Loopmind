@@ -32,6 +32,8 @@ header {
 
 nav { display: flex; gap: 6px; margin-left: 16px; }
 
+.project { margin-left: auto; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+
 .tab {
   background: transparent;
   border: 1px solid transparent;
@@ -292,3 +294,5 @@ h1 {
 }
 
 .forget-btn:hover { background: #2a1414; }
+
+.note { white-space: pre-wrap; overflow-wrap: anywhere; }

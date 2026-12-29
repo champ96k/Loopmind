@@ -5,9 +5,12 @@ import { Plugin } from "@opencode/plugin";
 import { isExcluded, loadPolicy, redactSecretsDeep, type CapturePolicy } from "@loopmind/policy";
 import { TraceWriter } from "@loopmind/trace-store";
 import { ProcedureStore } from "@loopmind/procedure-store";
-import { recallProcedure } from "@loopmind/core";
+import { renderProcedureNote } from "@loopmind/core";
 import { syncTraceIntoStore } from "@loopmind/synthesis";
 import { extractFilePath, OpencodeAdapter } from "./index.js";
+import { shouldCompact } from "./compaction.js";
+import { chooseMemory } from "./injection.js";
+import { fingerprint, isOverviewPrompt, reportFrom, reportNote, saveReport } from "./overview.js";
 
 const POLICY_FILE = "loopmind.policy.yaml";
 const TRACE_DIR = ".loopmind/traces";
@@ -53,18 +56,6 @@ async function recordEvent(
   await writer.append(sanitized);
 }
 
-/** Renders a recalled procedure as text to prepend to the user's prompt. Never alters the user's own wording. */
-function renderRecalledProcedure(procedure: { intent: string; steps: string[]; verification: { command: string } }): string {
-  const steps = procedure.steps.map((step, i) => `${i + 1}. ${step}`).join("\n");
-  return (
-    `A previously verified procedure for a similar task exists in this project's Loopmind memory:\n\n` +
-    `Intent: ${procedure.intent}\n` +
-    `Steps:\n${steps}\n` +
-    `Verification: ${procedure.verification.command}\n\n` +
-    `Use it as a starting point if relevant; verify file contents before relying on it, since it may be stale.\n\n---\n\n`
-  );
-}
-
 export default Plugin.define({
   id: "loopmind",
   async setup(ctx) {
@@ -75,6 +66,10 @@ export default Plugin.define({
     const writer = new TraceWriter({ filePath: tracePath });
     const procedureStore = await ProcedureStore.open(join(directory, PROCEDURE_DB_FILE));
     const scope = { projectId: directory, repoRoot: directory };
+
+    const injectedBySession = new Map<string, Set<string>>();
+    /** Sessions answering an overview question, with the code's state when it was asked. */
+    const overviewBySession = new Map<string, string>();
 
     const sessionEventsAbort = new AbortController();
     void (async () => {
@@ -106,13 +101,41 @@ export default Plugin.define({
           properties: { sessionID: input.sessionID, message: { ...input.prompt, text: queryText } },
         });
 
-        const recalled = queryText ? recallProcedure(procedureStore, { query: queryText, ...scope }) : undefined;
+        const alreadyInjected = injectedBySession.get(input.sessionID) ?? new Set<string>();
+
+        overviewBySession.delete(input.sessionID);
+        const asksOverview = policy.capture.prompts && isOverviewPrompt(queryText) && !(await isPaused(directory));
+        const state = asksOverview ? await fingerprint(directory) : undefined;
+        if (state) {
+          overviewBySession.set(input.sessionID, state);
+          const note = alreadyInjected.has(state) ? undefined : await reportNote(directory, state);
+          if (note) {
+            injectedBySession.set(input.sessionID, alreadyInjected.add(state));
+            input.prompt.text = `${note}\n\n---\n\n${queryText}`;
+            await recordEvent(adapter, writer, policy, directory, {
+              type: "loopmind.recall",
+              properties: { sessionID: input.sessionID, procedureId: "overview" },
+            });
+          }
+        }
+
+        const recalled = queryText && !state && !(await isPaused(directory))
+          ? chooseMemory(procedureStore, { query: queryText, sessionId: input.sessionID, directory, alreadyInjected })
+          : undefined;
         if (recalled) {
-          input.prompt.text = `${renderRecalledProcedure(recalled)}${queryText}`;
+          injectedBySession.set(input.sessionID, alreadyInjected.add(recalled.id));
+          input.prompt.text = `${renderProcedureNote(recalled)}\n\n---\n\n${queryText}`;
           await recordEvent(adapter, writer, policy, directory, {
             type: "loopmind.recall",
             properties: { sessionID: input.sessionID, procedureId: recalled.id },
           });
+        }
+
+        // Done when a new prompt arrives rather than when the last task ends,
+        // so nothing is spent summarizing a session that is never continued.
+        const messages = await ctx.session.context({ sessionID: input.sessionID }).catch(() => []);
+        if (shouldCompact(messages) && !(await isPaused(directory))) {
+          await ctx.session.compact({ sessionID: input.sessionID }).catch(() => {});
         }
       }),
       ctx.tool.hook("execute.before", async (input) => {
@@ -144,6 +167,12 @@ export default Plugin.define({
           type: "session.idle",
           properties: { sessionID: input.sessionID, tokenUsage: info.tokens },
         });
+
+        const state = overviewBySession.get(input.sessionID);
+        // A report is only kept if the code did not change while it was written.
+        if (!state || (await isPaused(directory)) || (await fingerprint(directory)) !== state) return;
+        const report = reportFrom(await ctx.session.context({ sessionID: input.sessionID }).catch(() => []));
+        if (report) await saveReport(directory, state, report);
       }),
     ]);
 

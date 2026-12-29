@@ -4,7 +4,7 @@ import type { AgentEvent } from "@loopmind/event-protocol";
 import type { Procedure, Run, RunTokenUsage } from "@loopmind/core";
 import type { ProcedureStore } from "@loopmind/procedure-store";
 import { readTrace } from "@loopmind/trace-store";
-import { segmentIntoTaskEpisodes, type TaskEpisode } from "./segmentation.js";
+import { episodePrompt, segmentIntoTaskEpisodes, type TaskEpisode } from "./segmentation.js";
 import { classifyVerification, type VerificationEvidence } from "./verification.js";
 import { pruneDeadEnds } from "./pruning.js";
 import { abstractToProcedure } from "./abstraction.js";
@@ -47,27 +47,57 @@ export function synthesizeProcedures(
   });
 }
 
-function episodeIntent(episode: TaskEpisode): string {
-  const promptEvent = [...episode.events].reverse().find((e) => e.eventType === "prompt");
-  const promptText = promptEvent && typeof promptEvent.payload.text === "string" ? promptEvent.payload.text : undefined;
-  return promptText?.trim() ?? "(no prompt text captured)";
-}
-
 function episodeToolCallCount(episode: TaskEpisode): number {
   return episode.events.filter((e) => e.eventType === "tool_call").length;
 }
 
-function episodeTokenUsage(episode: TaskEpisode): RunTokenUsage | undefined {
-  const checkpoints = episode.events.filter(
-    (e): e is AgentEvent & { tokenUsage: RunTokenUsage } => e.eventType === "session_checkpoint" && e.tokenUsage !== undefined,
-  );
-  return checkpoints.at(-1)?.tokenUsage;
+/**
+ * Tokens this episode used. OpenCode reports running totals for the whole
+ * session, so the total from before the episode is subtracted.
+ */
+function episodeTokenUsage(episode: TaskEpisode, events: AgentEvent[]): RunTokenUsage | undefined {
+  const lastUsage = (candidates: AgentEvent[]) =>
+    candidates.filter((e) => e.eventType === "session_checkpoint" && e.tokenUsage !== undefined).at(-1)?.tokenUsage;
+
+  const end = lastUsage(episode.events);
+  const firstEventId = episode.events[0]?.eventId;
+  const earlier = events.slice(0, events.findIndex((e) => e.eventId === firstEventId));
+  const start = lastUsage(earlier.filter((e) => e.sessionId === episode.sessionId));
+  if (!end || !start) return end;
+  return {
+    input: end.input - start.input,
+    output: end.output - start.output,
+    reasoning: end.reasoning - start.reasoning,
+    cacheRead: end.cacheRead - start.cacheRead,
+    cacheWrite: end.cacheWrite - start.cacheWrite,
+  };
 }
 
 function episodeRecalledProcedureId(episode: TaskEpisode): string | undefined {
   const recall = episode.events.find((e) => e.eventType === "recall");
   const procedureId = recall?.payload.procedureId;
   return typeof procedureId === "string" ? procedureId : undefined;
+}
+
+/**
+ * Stores a promoted procedure and returns the ID to reference. A task that
+ * is already remembered is not stored twice: the same content keeps the
+ * existing procedure, and different content replaces it as a new version.
+ */
+function storeProcedure(store: ProcedureStore, next: Procedure, replacedRuns: Run[]): { id: string; isNew: boolean } {
+  const replacedIds = new Set(replacedRuns.map((run) => run.promotedProcedureId));
+  const previous = store
+    .listByProject(next.scope.projectId, next.scope.repoRoot)
+    .find((p) => p.lifecycleState === "verified" && (p.intentHash === next.intentHash || replacedIds.has(p.id)));
+  if (!previous) {
+    store.insert(next);
+    return { id: next.id, isNew: true };
+  }
+
+  const content = (p: Procedure) => JSON.stringify([p.intentHash, p.steps, p.filesTouched, p.verification.command]);
+  if (content(previous) === content(next)) return { id: previous.id, isNew: false };
+  store.supersede(previous.id, { ...next, version: previous.version + 1, supersedes: previous.id });
+  return { id: next.id, isNew: true };
 }
 
 export interface SyncResult {
@@ -117,16 +147,36 @@ export async function syncTraceIntoStore(
     .listRuns(scope.projectId, scope.repoRoot)
     .filter((run) => run.sourceTraceRef.traceFilePath === tracePath);
 
+  const episodes = results.filter(({ episode }) =>
+    episode.events.some((e) => e.eventType === "prompt" || e.eventType === "tool_call"),
+  );
+
+  // Remove runs stored for sessions Loopmind joined too late to see a prompt or tool call.
+  const taskEventIds = new Set(episodes.flatMap(({ episode }) => episode.events.map((e) => e.eventId)));
+  for (const run of existingRuns.filter((r) => !r.sourceTraceRef.eventIds.some((id) => taskEventIds.has(id)))) {
+    store.deleteRun(run.id);
+  }
+
   let promotedCount = 0;
   let skippedCount = 0;
-  for (const result of results) {
+  for (const result of episodes) {
     const episodeEventIds = new Set(result.episode.events.map((e) => e.eventId));
-    const lastEventId = result.episode.events.at(-1)?.eventId;
+    const lastEvent = result.episode.events.at(-1);
+    const createdAt = lastEvent?.timestamp ?? new Date().toISOString();
+
+    const intent = episodePrompt(result.episode) ?? "(no prompt text captured)";
 
     const overlapping = existingRuns.filter((run) =>
       run.sourceTraceRef.eventIds.some((id) => episodeEventIds.has(id)),
     );
-    const exactMatch = overlapping.find((run) => run.sourceTraceRef.eventIds.at(-1) === lastEventId);
+    // Title, status and time are compared too, so runs stored under older rules are corrected.
+    const exactMatch = overlapping.find(
+      (run) =>
+        run.sourceTraceRef.eventIds.at(-1) === lastEvent?.eventId &&
+        run.intent === intent &&
+        run.verificationStatus === result.verification.status &&
+        run.createdAt === createdAt,
+    );
     if (exactMatch) {
       skippedCount++;
       continue;
@@ -147,37 +197,34 @@ export async function syncTraceIntoStore(
       existingRuns.splice(existingRuns.indexOf(stale), 1);
     }
 
-    const tokenUsage = episodeTokenUsage(result.episode);
+    const tokenUsage = episodeTokenUsage(result.episode, events);
     const recalledProcedureId = episodeRecalledProcedureId(result.episode);
+    const stored = result.procedure ? storeProcedure(store, result.procedure, overlapping) : undefined;
+    if (stored?.isNew) promotedCount++;
     const run: Run = {
       id: randomUUID(),
       scope,
       sessionId: result.episode.sessionId,
-      intent: episodeIntent(result.episode),
+      intent,
       verificationStatus: result.verification.status,
       toolCallCount: episodeToolCallCount(result.episode),
       eventCount: result.episode.events.length,
       ...(tokenUsage ? { tokenUsage } : {}),
-      ...(result.procedure ? { promotedProcedureId: result.procedure.id } : {}),
+      ...(stored ? { promotedProcedureId: stored.id } : {}),
       ...(recalledProcedureId ? { recalledProcedureId } : {}),
       sourceTraceRef: { traceFilePath: tracePath, eventIds: result.episode.events.map((e) => e.eventId) },
-      createdAt: new Date().toISOString(),
+      createdAt,
     };
     store.insertRun(run);
     existingRuns.push(run);
-
-    if (result.procedure) {
-      store.insert(result.procedure);
-      promotedCount++;
-    }
   }
 
   return {
-    episodeCount: results.length,
+    episodeCount: episodes.length,
     skippedCount,
     promotedCount,
-    verifiedCount: results.filter((r) => r.verification.status === "verified").length,
-    partiallyVerifiedCount: results.filter((r) => r.verification.status === "partially_verified").length,
-    unverifiedCount: results.filter((r) => r.verification.status === "unverified").length,
+    verifiedCount: episodes.filter((r) => r.verification.status === "verified").length,
+    partiallyVerifiedCount: episodes.filter((r) => r.verification.status === "partially_verified").length,
+    unverifiedCount: episodes.filter((r) => r.verification.status === "unverified").length,
   };
 }

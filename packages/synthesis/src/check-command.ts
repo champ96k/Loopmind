@@ -4,7 +4,7 @@
 // "_" (e.g. "verify_widget.js"), since "_" counts as a word character to \b.
 // (?=[^a-z]|$) accepts any non-letter (including "_") or end-of-string instead.
 const CHECK_PATTERN =
-  /\b(test|verify|check|vitest|jest|mocha|pnpm run build|npm run build|yarn build|tsc|lint|eslint|typecheck|flutter analyze|flutter test|dart analyze|dart test)(?=[^a-z]|$)/i;
+  /\b(test|verify|check|vitest|jest|mocha|build|tsc|lint|eslint|typecheck|flutter analyze|flutter test|dart analyze|dart test)(?=[^a-z]|$)/i;
 
 // Commands that can name a check or its file without running it.
 const NOT_A_CHECK_PATTERN =
@@ -17,7 +17,7 @@ interface Segment {
 }
 
 /** Splits a command line at shell operators, ignoring operators inside quotes. */
-function splitCommand(command: string): Segment[] {
+export function splitCommand(command: string): Segment[] {
   const segments: Segment[] = [];
   let text = "";
   let quote = "";
@@ -87,6 +87,9 @@ export function analyzeCheckCommand(command: string): CheckCommand {
   }
 
   // With `a || b`, exit 0 can come from `a` alone, so nothing in that statement is certain.
-  const proven = segments.some((s) => s.operator === "||") ? [] : provenByExitZero;
+  // Earlier statements do not matter: only the last one sets the exit code.
+  let lastStatement = segments.length - 1;
+  while (lastStatement > 0 && ![";", "&"].includes(segments[lastStatement - 1]!.operator)) lastStatement--;
+  const proven = segments.slice(lastStatement).some((s) => s.operator === "||") ? [] : provenByExitZero;
   return { runsCheck: segments.some((s) => runsCheck(s.text)), provenByExitZero: proven };
 }

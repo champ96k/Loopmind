@@ -21,9 +21,14 @@ function episode(events: AgentEvent[]): TaskEpisode {
   return { sessionId: "s1", events };
 }
 
+function edit(file: string): AgentEvent {
+  return event({ eventId: `edit-${file}`, eventType: "tool_call", toolName: "edit", payload: { file } });
+}
+
 describe("classifyVerification", () => {
   it("returns verified when a recognized command succeeds and targets a changed file", () => {
     const ep = episode([
+      edit("src/auth/oauth.ts"),
       event({
         eventId: "e1",
         eventType: "tool_call",
@@ -69,6 +74,7 @@ describe("classifyVerification", () => {
 
   it("recognizes a custom verify script, not just test/build/lint keywords", () => {
     const ep = episode([
+      edit("src/app.js"),
       event({
         eventId: "e1",
         eventType: "tool_call",
@@ -93,6 +99,7 @@ describe("classifyVerification", () => {
 
   it("recognizes a verify/check script even when followed by an underscore, not just a dot", () => {
     const ep = episode([
+      edit("src/app.js"),
       event({
         eventId: "e1",
         eventType: "tool_call",
@@ -181,6 +188,7 @@ describe("classifyVerification", () => {
   const statusOf = (command: string) =>
     classifyVerification(
       episode([
+        edit("src/app.js"),
         event({ eventId: "e1", eventType: "tool_call", toolName: "shell", arguments: { command }, payload: { file: "verify_a.js" } }),
         event({ eventId: "e2", eventType: "tool_result", toolName: "shell", resultStatus: "success", exitCode: 0 }),
       ]),
@@ -194,6 +202,7 @@ describe("classifyVerification", () => {
     "for f in a.js verify_a.js; do echo $f; cat $f; done",
     "test -f verify_a.js",
     "npm install vitest verify_a.js",
+    "rm -rf build && mkdir build",
     'echo "a && node verify_a.js"',
   ])("does not count a command that only mentions a check: %s", (command) => {
     expect(statusOf(command)).toBe("unverified");
@@ -204,8 +213,11 @@ describe("classifyVerification", () => {
     "cd pkg && CI=1 node verify_a.js 2>&1",
     "cat package.json; node verify_a.js",
     "node verify_a.js && echo ok",
+    "echo building; zsh release/build.sh",
+    "grep -rn old . || echo none; zsh release/build.sh",
     "(cd pkg && node verify_a.js);",
     "sleep 1 | node verify_a.js",
+    "cat verify_a.js && pnpm test",
   ])("verifies when exit 0 proves the check passed: %s", (command) => {
     expect(statusOf(command)).toBe("verified");
   });
@@ -214,11 +226,41 @@ describe("classifyVerification", () => {
     "node verify_a.js; echo done",
     "node verify_a.js | tail -5",
     "node verify_a.js || true",
+    "echo start; true || node verify_a.js && echo ok",
     "node verify_a.js &",
     "! node verify_a.js",
     "for f in 1 2; do node verify_a.js; done",
-    "cat verify_a.js && pnpm test",
-  ])("only partially verifies when exit 0 or relevance is not proven: %s", (command) => {
+  ])("only partially verifies when exit 0 does not prove the check passed: %s", (command) => {
     expect(statusOf(command)).toBe("partially_verified");
+  });
+
+  const check = (id: string, command: string, exitCode: number) => [
+    event({ eventId: id, eventType: "tool_call", toolName: "shell", arguments: { command }, payload: { properties: { callID: id } } }),
+    event({ eventId: `${id}-result`, eventType: "tool_result", toolName: "shell", exitCode, payload: { properties: { callID: id } } }),
+  ];
+
+  it("verifies a check that names no changed file, but records that it did not", () => {
+    const found = classifyVerification(episode([edit("src/w.ts"), ...check("a", "pnpm test", 0)]));
+    expect([found.status, found.relevanceChecked]).toEqual(["verified", false]);
+  });
+
+  it("prefers a check that names a changed file", () => {
+    const found = classifyVerification(
+      episode([edit("src/w.ts"), ...check("a", "vitest run src/w.ts", 0), ...check("b", "pnpm lint", 0)]),
+    );
+    expect(found.command).toBe("vitest run src/w.ts");
+  });
+
+  it("does not verify a check run without an edit, or before the last edit", () => {
+    const read = event({ eventId: "r", eventType: "tool_call", toolName: "read", payload: { file: "verify.js" } });
+    expect(classifyVerification(episode([read, ...check("a", "node verify.js", 0)])).status).toBe("partially_verified");
+    expect(classifyVerification(episode([...check("a", "pnpm test", 0), edit("a.ts")])).status).toBe("partially_verified");
+  });
+
+  it("does not verify while another check is left failing", () => {
+    const lintOnly = episode([edit("a.ts"), ...check("a", "pnpm lint", 0), ...check("b", "pnpm test", 1)]);
+    expect(classifyVerification(lintOnly).status).toBe("unverified");
+    const fixed = episode([...check("a", "vitest run a", 1), edit("a.ts"), ...check("b", "pnpm test", 0)]);
+    expect(classifyVerification(fixed).status).toBe("verified");
   });
 });

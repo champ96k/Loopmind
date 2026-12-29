@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
+import { renderProcedureNote } from "@loopmind/core";
 import { ProcedureStore } from "@loopmind/procedure-store";
 import { recallProcedure } from "./recall.js";
 
@@ -34,13 +35,7 @@ async function main(): Promise<void> {
         return { content: [{ type: "text", text: "No matching procedure found." }] };
       }
 
-      const lines = [
-        `Intent: ${procedure.intent}`,
-        "Steps:",
-        ...procedure.steps.map((step, index) => `${index + 1}. ${step}`),
-        `Verification: ${procedure.verification.command}`,
-      ];
-      return { content: [{ type: "text", text: lines.join("\n") }] };
+      return { content: [{ type: "text", text: renderProcedureNote(procedure) }] };
     },
   );
 

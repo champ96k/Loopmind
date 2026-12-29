@@ -13,11 +13,22 @@
     <button class="tab" data-tab="runs">Runs</button>
     <button class="tab" data-tab="memories">Memories</button>
   </nav>
+  <span class="project" id="project-path"></span>
 </header>
 
 <main>
   <section id="home-view" class="view active">
     <div class="stat-cards">
+      <div class="stat-card">
+        <div class="stat-label">Tasks recorded</div>
+        <div class="stat-value" id="home-tasks">—</div>
+        <div class="stat-sub" id="home-tasks-sub"></div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Context sent</div>
+        <div class="stat-value" id="home-context">—</div>
+        <div class="stat-sub">everything sent to the model, including re-read conversation</div>
+      </div>
       <div class="stat-card">
         <div class="stat-label">Tool calls saved</div>
         <div class="stat-value" id="home-calls-saved">—</div>
@@ -58,7 +69,7 @@
       <div class="list-pane">
         <div class="table-head">
           <span class="col-task">Task</span>
-          <span class="col-time">Tokens</span>
+          <span class="col-time">New tokens</span>
           <span class="col-compare">Against the first run</span>
           <span class="col-when">When</span>
         </div>

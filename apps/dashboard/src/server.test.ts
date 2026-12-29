@@ -113,4 +113,9 @@ describe("dashboard server", () => {
     const body = await res.text();
     expect(body).toContain("Loopmind");
   });
+
+  it("GET /api/project names the project being shown", async () => {
+    const res = await fetch(`${handle.url}/api/project`);
+    expect(await res.json()).toEqual({ path: "/r" });
+  });
 });

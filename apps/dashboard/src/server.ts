@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Run } from "@loopmind/core";
+import { renderProcedureNote, type Run } from "@loopmind/core";
 import { ProcedureStore } from "@loopmind/procedure-store";
 import { syncTraceIntoStore } from "@loopmind/synthesis";
 import { readTrace } from "@loopmind/trace-store";
@@ -77,6 +77,11 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         });
       }
 
+      if (url.pathname === "/api/project") {
+        sendJson(res, 200, { path: options.repoRoot });
+        return;
+      }
+
       if (url.pathname === "/api/runs") {
         const runs = store.listRuns(options.projectId, options.repoRoot);
         const comparisons = computeRunComparisons(runs);
@@ -121,7 +126,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       }
 
       if (url.pathname === "/api/procedures") {
-        const procedures = store.listByProject(options.projectId, options.repoRoot).filter((p) => p.lifecycleState !== "rejected");
+        const procedures = store.listByProject(options.projectId, options.repoRoot).filter((p) => p.lifecycleState !== "rejected" && p.lifecycleState !== "superseded");
         const usageCounts = countRecalls(store.listRuns(options.projectId, options.repoRoot));
         sendJson(res, 200, procedures.map((p) => ({ ...p, usageCount: usageCounts.get(p.id) ?? 0 })));
         return;
@@ -152,6 +157,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
         sendJson(res, 200, {
           ...procedure,
+          note: renderProcedureNote(procedure),
           usageCount: usageCounts.get(procedure.id) ?? 0,
           ...(lastUsedRun ? { lastUsedAt: lastUsedRun.createdAt } : {}),
         });

@@ -10,8 +10,15 @@ function tokenTotal(tokenUsage) {
   return tokenUsage.input + tokenUsage.output + tokenUsage.reasoning;
 }
 
+/** Everything sent to the model across the task's requests, mostly re-read conversation. Grows with session length. */
+function contextTotal(tokenUsage) {
+  if (!tokenUsage) return null;
+  return tokenUsage.input + tokenUsage.cacheRead + tokenUsage.cacheWrite;
+}
+
 function formatTokens(n) {
   if (n === null) return "—";
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
   return String(n);
 }
@@ -39,6 +46,18 @@ async function fetchJson(path) {
   if (!res.ok) throw new Error(`${path}: ${res.status}`);
   return res.json();
 }
+
+const STATUS_LABELS = { verified: "check passed", partially_verified: "not confirmed", unverified: "no passing check" };
+
+function statusBadge(status) {
+  return `<span class="badge status-${status}">${STATUS_LABELS[status]}</span>`;
+}
+
+const NOT_STORED_REASONS = {
+  verified: "The check passed, but there was nothing to save from this task.",
+  partially_verified: "Not saved: a check ran, but not after a file edit, or its result could not be confirmed.",
+  unverified: "Not saved: no test, build, lint or typecheck passed after the last file edit.",
+};
 
 let allRuns = [];
 let allProcedures = [];
@@ -68,7 +87,7 @@ function renderRunsList(runs) {
       <div>
         <div class="title">${escapeHtml(run.intent)}</div>
         <div class="meta-row">
-          <span class="badge status-${run.verificationStatus}">${run.verificationStatus.replace("_", " ")}</span>
+          ${statusBadge(run.verificationStatus)}
           <span class="badge">${run.toolCallCount} tool call${run.toolCallCount === 1 ? "" : "s"}</span>
         </div>
       </div>
@@ -92,6 +111,9 @@ function renderProceduresList(procedures) {
   const list = document.getElementById("procedures-list");
   document.getElementById("memories-count").textContent = `${procedures.length} memor${procedures.length === 1 ? "y" : "ies"}`;
   list.innerHTML = "";
+  if (allProcedures.length === 0) {
+    list.innerHTML = `<p class="not-tracked" style="margin:16px;">No memories yet. A task is saved when it edits files and a test, build, lint or typecheck then passes.</p>`;
+  }
   for (const procedure of procedures) {
     const li = document.createElement("li");
     li.className = "list-item memory-item";
@@ -168,13 +190,15 @@ async function selectRun(id) {
       <p class="files">${whyLine}</p>
       <p class="files"><a href="#" data-procedure="${run.recalledProcedureId}">View the memory</a></p>
     `;
+  } else if (run.recalledProcedureId === "overview") {
+    memoryBlock = `<h4>Memory</h4><p class="files">Reused the saved project report, because the code had not changed.</p>`;
   } else {
     memoryBlock = `<h4>Memory</h4><p class="not-tracked">No memory used.</p>`;
   }
 
   const storedBlock = run.promotedProcedureId
-    ? `<h4>Stored</h4><p class="files">Yes, as a new memory. <a href="#" data-procedure="${run.promotedProcedureId}">View it</a></p>`
-    : `<h4>Stored</h4><p class="not-tracked">Not stored (status: ${run.verificationStatus.replace("_", " ")}).</p>`;
+    ? `<h4>Stored</h4><p class="files">Yes, as a memory. <a href="#" data-procedure="${run.promotedProcedureId}">View it</a></p>`
+    : `<h4>Stored</h4><p class="not-tracked">${NOT_STORED_REASONS[run.verificationStatus]}</p>`;
 
   const comparisonBlock =
     run.comparison && run.comparison.firstRunId
@@ -183,10 +207,11 @@ async function selectRun(id) {
 
   pane.innerHTML = `
     <h3>${escapeHtml(run.intent)}</h3>
-    <span class="badge status-${run.verificationStatus}">${run.verificationStatus.replace("_", " ")}</span>
+    ${statusBadge(run.verificationStatus)}
     <div class="metrics">
       <div class="metric"><div class="label">Tool calls</div><div class="value">${run.toolCallCount}</div></div>
-      <div class="metric"><div class="label">Tokens</div><div class="value">${formatTokens(total)}</div></div>
+      <div class="metric"><div class="label">New tokens</div><div class="value">${formatTokens(total)}</div></div>
+      <div class="metric"><div class="label">Context sent</div><div class="value">${formatTokens(contextTotal(run.tokenUsage))}</div></div>
     </div>
     ${comparisonBlock}
     ${memoryBlock}
@@ -225,6 +250,9 @@ async function selectProcedure(id) {
     <h3>${escapeHtml(procedure.intent)}</h3>
     <p class="${procedure.usageCount > 0 ? "files" : "not-tracked"}">${usageLine}</p>
     <hr class="divider" />
+    <h4>What your agent is told</h4>
+    <p class="files note">${escapeHtml(procedure.note)}</p>
+    <h4>Commands saved</h4>
     ${renderPlainStepList(procedure.steps)}
     <p class="files" style="margin-top:16px;">${savedLine}</p>
     <div style="text-align:right; margin-top:16px;">
@@ -249,17 +277,27 @@ document.querySelectorAll(".tab").forEach((el) => {
   el.addEventListener("click", () => switchTab(el.dataset.tab));
 });
 
-document.getElementById("runs-search").addEventListener("input", (e) => {
-  const filtered = allRuns.filter((r) => matchesSearch(r.intent, e.target.value));
-  renderRunsList(filtered);
-});
+function renderFilteredRuns() {
+  const query = document.getElementById("runs-search").value;
+  renderRunsList(allRuns.filter((r) => matchesSearch(r.intent, query)));
+}
 
-document.getElementById("memories-search").addEventListener("input", (e) => {
-  const filtered = allProcedures.filter((p) => matchesSearch(p.intent, e.target.value));
-  renderProceduresList(filtered);
-});
+function renderFilteredProcedures() {
+  const query = document.getElementById("memories-search").value;
+  renderProceduresList(allProcedures.filter((p) => matchesSearch(p.intent, query)));
+}
+
+document.getElementById("runs-search").addEventListener("input", renderFilteredRuns);
+document.getElementById("memories-search").addEventListener("input", renderFilteredProcedures);
 
 function renderHome(stats, runs) {
+  const saved = runs.filter((run) => run.promotedProcedureId).length;
+  document.getElementById("home-tasks").textContent = String(runs.length);
+  document.getElementById("home-tasks-sub").textContent = `${saved} saved as a memory`;
+  document.getElementById("home-context").textContent = formatTokens(
+    runs.reduce((sum, run) => sum + (contextTotal(run.tokenUsage) ?? 0), 0),
+  );
+
   document.getElementById("home-calls-saved").textContent = String(stats.toolCallsSaved);
   document.getElementById("home-calls-sub").textContent =
     stats.runsWithSavings === 0
@@ -280,7 +318,7 @@ function renderHome(stats, runs) {
       <div>
         <div class="title">${escapeHtml(run.intent)}</div>
         <div class="meta-row">
-          <span class="badge status-${run.verificationStatus}">${run.verificationStatus.replace("_", " ")}</span>
+          ${statusBadge(run.verificationStatus)}
           <span class="badge">${run.toolCallCount} tool call${run.toolCallCount === 1 ? "" : "s"}</span>
           <span class="badge">${relativeTime(run.createdAt)}</span>
         </div>
@@ -306,21 +344,45 @@ function renderHome(stats, runs) {
   }
 }
 
+const REFRESH_MS = 5000;
+let lastSnapshot = "";
+
+async function refresh() {
+  const [runs, procedures, homeStats] = await Promise.all([
+    fetchJson("/api/runs"),
+    fetchJson("/api/procedures"),
+    fetchJson("/api/home-stats"),
+  ]);
+  const snapshot = JSON.stringify([runs, procedures, homeStats]);
+  if (snapshot === lastSnapshot) return;
+  lastSnapshot = snapshot;
+
+  const selected = ["runs-list", "procedures-list"].map((id) => [
+    id,
+    document.querySelector(`#${id} .selected`)?.dataset.id,
+  ]);
+  allRuns = runs;
+  allProcedures = procedures;
+  renderFilteredRuns();
+  renderFilteredProcedures();
+  renderHome(homeStats, runs);
+  for (const [listId, id] of selected) markSelected(listId, id);
+}
+
 async function init() {
   try {
-    const [runs, procedures, homeStats] = await Promise.all([
-      fetchJson("/api/runs"),
-      fetchJson("/api/procedures"),
-      fetchJson("/api/home-stats"),
-    ]);
-    allRuns = runs;
-    allProcedures = procedures;
-    renderRunsList(runs);
-    renderProceduresList(procedures);
-    renderHome(homeStats, runs);
+    const { path } = await fetchJson("/api/project");
+    document.getElementById("project-path").textContent = path;
+    document.title = `${path.split("/").pop()} · Loopmind`;
+    await refresh();
   } catch (error) {
-    document.body.innerHTML = `<p style="padding: 24px; color: #f87171;">Failed to load: ${error.message}</p>`;
+    document.body.innerHTML = `<p style="padding: 24px; color: #f87171;">Failed to load: ${escapeHtml(error.message)}</p>`;
+    return;
   }
+  // A failed refresh keeps the last data on screen; the next one may succeed.
+  setInterval(() => {
+    if (!document.hidden) refresh().catch(() => {});
+  }, REFRESH_MS);
 }
 
 init();

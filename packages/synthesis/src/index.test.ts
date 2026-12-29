@@ -167,6 +167,7 @@ describe("syncTraceIntoStore", () => {
     const shell = { sessionId: "s1", toolName: "shell" };
     const events: AgentEvent[] = [
       event({ eventId: "e1", sessionId: "s1", eventType: "prompt", payload: { text: "fix it" } }),
+      event({ eventId: "e1b", sessionId: "s1", eventType: "tool_call", toolName: "edit", payload: { file: "a.ts" } }),
       event({ ...shell, eventId: "e2", eventType: "tool_call", arguments: { command: "grep nothing a.ts" } }),
       event({ ...shell, eventId: "e3", eventType: "tool_result", resultStatus: "error", exitCode: 1 }),
       event({ ...shell, eventId: "e4", eventType: "tool_call", arguments: { command: "node verify.js" }, payload: { file: "verify.js" } }),
@@ -176,8 +177,80 @@ describe("syncTraceIntoStore", () => {
 
     const store = await ProcedureStore.open(join(dir, "procedures.db"));
     await syncTraceIntoStore(store, tracePath, SCOPE);
-    expect(store.listRuns(SCOPE.projectId, SCOPE.repoRoot)[0]?.toolCallCount).toBe(2);
+    expect(store.listRuns(SCOPE.projectId, SCOPE.repoRoot)[0]?.toolCallCount).toBe(3);
     expect(store.list()[0]?.steps).toEqual(["Run `node verify.js`."]);
+    store.close();
+  });
+
+  const usage = (total: number) => ({ input: total, output: total, reasoning: total, cacheRead: total, cacheWrite: total });
+
+  it("charges each task only its own share of the session's running token total", async () => {
+    dir = mkdtempSync(join(tmpdir(), "loopmind-sync-test-"));
+    const tracePath = join(dir, "current.jsonl");
+    const task = (id: string, sessionId: string, total: number): AgentEvent[] => [
+      event({ eventId: `${id}1`, sessionId, eventType: "prompt", payload: { text: `task ${id}` } }),
+      event({ eventId: `${id}2`, sessionId, eventType: "tool_call", toolName: "shell" }),
+      event({ eventId: `${id}3`, sessionId, eventType: "session_checkpoint", tokenUsage: usage(total) }),
+    ];
+    const events = [...task("a", "s1", 100), ...task("b", "s2", 900), ...task("c", "s1", 130)];
+    writeFileSync(tracePath, events.map((e) => JSON.stringify(e)).join("\n") + "\n");
+
+    const store = await ProcedureStore.open(join(dir, "procedures.db"));
+    await syncTraceIntoStore(store, tracePath, SCOPE);
+    const used = Object.fromEntries(store.listRuns("/x", "/x").map((run) => [run.intent, run.tokenUsage]));
+    expect(used).toEqual({ "task a": usage(100), "task b": usage(900), "task c": usage(30) });
+    store.close();
+  });
+
+  it("keeps one active memory per task as the trace grows and the task repeats", async () => {
+    dir = mkdtempSync(join(tmpdir(), "loopmind-sync-test-"));
+    const tracePath = join(dir, "current.jsonl");
+    const task = (sessionId: string, file: string): AgentEvent[] => [
+      event({ eventId: `${sessionId}1`, sessionId, eventType: "prompt", payload: { text: "fix the widget" } }),
+      event({ eventId: `${sessionId}2`, sessionId, eventType: "tool_call", toolName: "edit", payload: { file } }),
+      event({ eventId: `${sessionId}3`, sessionId, eventType: "tool_call", toolName: "shell", arguments: { command: "pnpm test" } }),
+      event({ eventId: `${sessionId}4`, sessionId, eventType: "tool_result", toolName: "shell", exitCode: 0 }),
+    ];
+    const idle = event({ eventId: "s15", sessionId: "s1", eventType: "session_checkpoint", tokenUsage: usage(1) });
+    const store = await ProcedureStore.open(join(dir, "procedures.db"));
+    const sync = async (events: AgentEvent[]) => {
+      writeFileSync(tracePath, events.map((e) => JSON.stringify(e)).join("\n") + "\n");
+      await syncTraceIntoStore(store, tracePath, SCOPE);
+    };
+
+    await sync(task("s1", "a.ts"));
+    const [first] = store.list();
+    await sync([...task("s1", "a.ts"), idle]);
+    await sync([...task("s1", "a.ts"), idle, ...task("s2", "a.ts")]);
+    expect(store.list().map((p) => p.id)).toEqual([first?.id]);
+    expect(store.listRuns("/x", "/x").map((run) => run.promotedProcedureId)).toEqual([first?.id, first?.id]);
+
+    await sync([...task("s1", "a.ts"), idle, ...task("s2", "a.ts"), ...task("s3", "b.ts")]);
+    const active = store.list().filter((p) => p.lifecycleState === "verified");
+    expect(active.map((p) => [p.version, p.supersedes, p.filesTouched])).toEqual([[2, first?.id, ["b.ts"]]]);
+    store.close();
+  });
+
+  it("dates a run by its last event, corrects runs stored under older rules, and drops empty ones", async () => {
+    dir = mkdtempSync(join(tmpdir(), "loopmind-sync-test-"));
+    const tracePath = join(dir, "current.jsonl");
+    const events: AgentEvent[] = [
+      event({ eventId: "e0", sessionId: "s0", eventType: "session_checkpoint", tokenUsage: usage(5) }),
+      event({ eventId: "e1", sessionId: "s1", eventType: "prompt", payload: { text: "look around" } }),
+      event({ eventId: "e2", sessionId: "s1", eventType: "tool_call", toolName: "shell", timestamp: "2026-12-28T09:00:00.000Z" }),
+    ];
+    writeFileSync(tracePath, events.map((e) => JSON.stringify(e)).join("\n") + "\n");
+    const store = await ProcedureStore.open(join(dir, "procedures.db"));
+    const stale = { scope: SCOPE, intent: "old", verificationStatus: "verified" as const, toolCallCount: 0, eventCount: 1, createdAt: "x" };
+    store.insertRun({ ...stale, id: "empty", sessionId: "s0", sourceTraceRef: { traceFilePath: tracePath, eventIds: ["e0"] } });
+    store.insertRun({ ...stale, id: "old", sessionId: "s1", sourceTraceRef: { traceFilePath: tracePath, eventIds: ["e1", "e2"] } });
+
+    await syncTraceIntoStore(store, tracePath, SCOPE);
+    const runs = store.listRuns("/x", "/x");
+    expect(runs.map((r) => [r.intent, r.verificationStatus, r.createdAt])).toEqual([
+      ["look around", "unverified", "2026-12-28T09:00:00.000Z"],
+    ]);
+    expect((await syncTraceIntoStore(store, tracePath, SCOPE)).skippedCount).toBe(1);
     store.close();
   });
 });

@@ -2,7 +2,7 @@
 // it did the agent actually reuse" facts for the run detail pane. Never
 // invents a reason or count beyond what the stored data actually shows.
 import type { AgentEvent } from "@loopmind/event-protocol";
-import type { Procedure } from "@loopmind/core";
+import { intentTokens, type Procedure } from "@loopmind/core";
 
 function tokenize(text: string): Set<string> {
   return new Set(text.toLowerCase().match(/[a-z0-9]+/g) ?? []);
@@ -15,8 +15,8 @@ export interface RecallReason {
 /** Words the run's own intent shares with the recalled procedure's intent — the same signal recallProcedure's lexical match used to find it. */
 export function whyThisMemory(runIntent: string, procedureIntent: string): RecallReason {
   const runTokens = tokenize(runIntent);
-  const procedureTokens = tokenize(procedureIntent);
-  const shared = [...runTokens].filter((t) => procedureTokens.has(t));
+  const procedureTokens = intentTokens(procedureIntent);
+  const shared = [...runTokens].filter((word) => [...intentTokens(word)].some((token) => procedureTokens.has(token)));
   return { sharedWords: shared };
 }
 
