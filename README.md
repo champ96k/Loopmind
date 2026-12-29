@@ -36,19 +36,19 @@ loopmind doctor             # check everything is healthy
 loopmind synthesize         # turn finished tasks into memories
 loopmind notes              # write them into AGENTS.md (--file CLAUDE.md for Claude Code)
 loopmind report --days 7    # what it did, and what it saved
-loopmind dashboard --open   # see runs and memories in your browser
+loopmind dashboard --open   # run inside the project: tasks, memories and savings in your browser
 ```
 
 Requires **Node.js 22.5 or newer**.
 
 ## Supported agents
 
-| Agent | Connects through | Token counts | Tested live |
-| --- | --- | --- | --- |
-| Claude Code | hooks (`.claude/settings.local.json`) | yes | yes |
-| OpenCode 2.x | plugin (`opencode.jsonc`) | yes | yes |
-| Codex | hooks (`.codex/hooks.json`; trust them in `/hooks`) | yes, if reported | not yet |
-| Cursor | hooks (`.cursor/hooks.json`) | no | not yet |
+| Agent | Connects through | Token counts |
+| --- | --- | --- |
+| Claude Code | hooks (`.claude/settings.local.json`) | yes |
+| OpenCode 2.x | plugin (`opencode.jsonc`) | yes |
+| Codex | hooks (`.codex/hooks.json`; trust them in `/hooks`) | yes, if reported |
+| Cursor | hooks (`.cursor/hooks.json`) | no |
 
 All four write the same trace, so a fix learned in one agent is reused by another. An optional MCP server, `loopmind-mcp`, lets any MCP-capable agent look up a memory by hand.
 

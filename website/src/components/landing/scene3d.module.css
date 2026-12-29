@@ -1,0 +1,80 @@
+.stage {
+  position: relative; height: 480px; max-width: 720px; margin: 0 auto;
+  perspective: 1300px; perspective-origin: 50% 40%;
+  --tz: 0deg; --tx: 0deg;
+}
+.world {
+  position: absolute; inset: 0; transform-style: preserve-3d;
+  transform: translateY(20px) rotateX(calc(62deg + var(--tx))) rotateZ(calc(-38deg + var(--tz)));
+  transition: transform 0.25s ease-out;
+}
+.spin { position: absolute; inset: 0; transform-style: preserve-3d; animation: sway 16s ease-in-out infinite alternate; }
+@keyframes sway { from { transform: rotateZ(-14deg); } to { transform: rotateZ(16deg); } }
+
+.floor {
+  position: absolute; left: 50%; top: 50%; width: 420px; height: 420px; margin: -210px 0 0 -210px;
+  transform: translateZ(-150px); border-radius: 30px;
+  background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
+  background-size: 35px 35px; opacity: 0.9;
+  mask-image: radial-gradient(circle, #000 35%, transparent 72%);
+}
+.plate {
+  position: absolute; left: 50%; top: 50%; width: 280px; height: 280px; margin: -140px 0 0 -140px;
+  transform-style: preserve-3d; border-radius: 22px;
+  border: 1.5px solid color-mix(in srgb, var(--accent) 70%, transparent);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 16%, transparent), color-mix(in srgb, var(--accent2) 8%, transparent));
+  box-shadow: 0 0 40px -6px color-mix(in srgb, var(--accent) 40%, transparent), inset 0 0 30px color-mix(in srgb, var(--accent) 12%, transparent);
+  backdrop-filter: blur(2px);
+}
+.tag {
+  position: absolute; left: 14px; bottom: 12px; font-family: var(--ifm-font-family-monospace); font-size: 12px; letter-spacing: 0.14em;
+  color: var(--accent); background: var(--bg); padding: 3px 9px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.post { position: absolute; width: 2px; height: 222px; margin-left: -1px; transform-origin: top center; transform: translateZ(-111px) rotateX(90deg); background: linear-gradient(var(--accent), transparent); opacity: 0.55; }
+
+/* record: events blinking in */
+.dots { position: absolute; inset: 34px 34px 56px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
+.dots i { border-radius: 50%; background: var(--accent); opacity: 0.18; animation: blinkDot 2.4s ease-in-out infinite; }
+@keyframes blinkDot { 40% { opacity: 1; box-shadow: 0 0 14px var(--accent); } }
+/* verify: bars filling with a tick */
+.checks { position: absolute; inset: 40px 30px 60px; display: grid; gap: 22px; align-content: center; }
+.checkRow { display: flex; align-items: center; gap: 12px; }
+.checkRow b { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--accent); position: relative; flex: none; animation: tick 3.6s ease-in-out infinite; animation-delay: inherit; }
+.checkRow b::after { content: ""; position: absolute; left: 6px; top: 2px; width: 5px; height: 10px; border: solid var(--accent); border-width: 0 2px 2px 0; transform: rotate(45deg); opacity: 0; animation: tickMark 3.6s ease-in-out infinite; animation-delay: inherit; }
+@keyframes tickMark { 30%, 90% { opacity: 1; } 0%, 100% { opacity: 0; } }
+@keyframes tick { 30%, 90% { background: color-mix(in srgb, var(--accent) 20%, transparent); } }
+.checkRow span { flex: 1; height: 8px; border-radius: 99px; background: var(--line); position: relative; overflow: hidden; }
+.checkRow span::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, var(--accent), var(--accent2)); transform-origin: left; animation: fillBar 3.6s ease-in-out infinite; animation-delay: inherit; }
+@keyframes fillBar { 0% { transform: scaleX(0); } 35%, 90% { transform: scaleX(1); } 100% { transform: scaleX(0); } }
+/* remember: graph */
+.graph { position: absolute; inset: 30px 30px 56px; }
+.graph svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.graph line { stroke: color-mix(in srgb, var(--accent) 55%, transparent); stroke-width: 0.9; vector-effect: non-scaling-stroke; }
+.graph i { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 14px var(--accent); animation: nodePulse 2.8s ease-in-out infinite; }
+@keyframes nodePulse { 50% { transform: scale(1.5); opacity: 0.7; } }
+/* recall: a note */
+.note { position: absolute; inset: 40px 30px 60px; display: grid; gap: 16px; align-content: center; }
+.note span { display: block; height: 10px; border-radius: 99px; background: linear-gradient(90deg, var(--accent), transparent); animation: noteIn 3s ease-in-out infinite; transform-origin: left; }
+.note span:nth-child(2) { animation-delay: 0.3s; }
+.note span:nth-child(3) { animation-delay: 0.6s; }
+@keyframes noteIn { 0% { transform: scaleX(0.1); opacity: 0.2; } 35%, 85% { transform: scaleX(1); opacity: 1; } 100% { transform: scaleX(0.1); opacity: 0.2; } }
+.note em { font-style: normal; font-family: var(--ifm-font-family-monospace); font-size: 13px; color: var(--muted); }
+
+/* the loop: a ring orbiting the stack, and a packet rising through it */
+.ring, .ring2 { position: absolute; left: 50%; top: 50%; border-radius: 50%; transform-style: preserve-3d; }
+.ring { width: 400px; height: 400px; margin: -200px 0 0 -200px; border: 2px dashed color-mix(in srgb, var(--accent2) 60%, transparent); animation: spinZ 22s linear infinite; }
+.ring2 { width: 340px; height: 340px; margin: -170px 0 0 -170px; border: 1.5px solid color-mix(in srgb, var(--accent) 35%, transparent); animation: spinZ 30s linear infinite reverse; }
+.ring::after { content: ""; position: absolute; left: 50%; top: -7px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: #fff; box-shadow: 0 0 18px 4px var(--accent2); }
+@keyframes spinZ { to { transform: translateZ(0) rotateZ(360deg); } }
+.packet { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform-style: preserve-3d; animation: rise 5.5s cubic-bezier(0.5, 0, 0.5, 1) infinite; }
+.packet i { position: absolute; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; background: radial-gradient(circle, #fff 0 25%, var(--accent) 60%, transparent 72%); box-shadow: 0 0 30px 8px color-mix(in srgb, var(--accent) 60%, transparent); }
+@keyframes rise { 0% { transform: translateZ(-120px); opacity: 0; } 10% { opacity: 1; } 90% { opacity: 1; } 100% { transform: translateZ(125px); opacity: 0; } }
+
+@media (max-width: 700px) {
+  .stage { height: 360px; transform: scale(0.72); transform-origin: 50% 0; margin-bottom: -90px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spin, .ring, .ring2, .packet, .dots i, .checkRow b, .checkRow b::after, .checkRow span::after, .graph i, .note span { animation: none; }
+  .dots i, .note span { opacity: 0.8; }
+  .checkRow span::after { transform: none; }
+}

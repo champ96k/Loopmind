@@ -67,9 +67,11 @@ This adds a short generated section between `<!-- loopmind:start -->` and `<!-- 
 ## 5. See what it did
 
 ```bash
-loopmind report --days 7
-loopmind dashboard --open
+loopmind report --days 7     # in the terminal
+loopmind dashboard --open    # in your browser
 ```
+
+The dashboard opens at a local address such as `http://127.0.0.1:52013` and shows your tasks, memories and savings. Run it inside the project; see the [dashboard guide](/docs/guides/dashboard) for what each tab shows.
 
 ## The daily loop
 

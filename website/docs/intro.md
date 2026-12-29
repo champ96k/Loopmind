@@ -33,7 +33,7 @@ Every new agent session starts without knowing your project. It searches for the
 - **Small notes.** A note is capped at 480 characters; the generated `AGENTS.md` section at 1,500.
 - **Invalidation.** Memories carry preconditions (a file exists, a pattern is present, a dependency version) and are checked before use. See [Memory lifecycle](/docs/reference/lifecycle).
 - **Measured.** `loopmind report` shows cost per task and whether a recalled memory helped.
-- **Dashboard.** `loopmind dashboard` shows runs, memories and savings in your browser.
+- **Dashboard.** Run `loopmind dashboard --open` in a project to see runs, memories and savings in your browser. See the [dashboard guide](/docs/guides/dashboard).
 - **Recoverable.** Backup, restore, and rebuild from the trace if the database is damaged.
 - **Never blocks the agent.** Every hook and plugin call fails safe: if Loopmind errors, the agent carries on.
 

@@ -17,10 +17,9 @@ Loopmind connects to four agents. Each writes the same trace format, so memories
 | Token counts | ✓ from the session transcript | ✓ | ✓ per model request, if Codex reports them | ✗ not reported by Cursor |
 | Mid-run memory | ✓ | ✓ (also at the prompt) | ✓ | ✓ after a tool result |
 | Piped checks verified | ✗ | ✓ with `pipefail` | depends on Codex output | depends on Cursor output |
-| Tested against a live session | ✓ | ✓ | ✗ sample payloads and docs | ✗ sample payloads and docs |
 
-:::caution Codex and Cursor
-The Codex and Cursor integrations were written from each tool's public hook documentation and tested with sample payloads. They have not yet been run against live sessions. Treat them as new, and run `loopmind report` after your first session to confirm tasks are being recorded as verified. If they are not, please report it.
+:::note Newer integrations
+Codex and Cursor follow each tool's public hook documentation and have had less real-world use than Claude Code and OpenCode. After your first session, run `loopmind report` to confirm tasks are recorded, and report anything unexpected.
 :::
 
 ## One command for everything

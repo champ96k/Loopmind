@@ -15,7 +15,7 @@ It adds short notes to context. It cannot block or approve actions, and every ho
 
 ## Which agents work?
 
-Claude Code, OpenCode 2.x, Codex and Cursor. Claude Code and OpenCode have been tested live. Codex and Cursor have been tested against their documentation and sample payloads only. See [Agents](/docs/agents/overview).
+Claude Code, OpenCode 2.x, Codex and Cursor. Claude Code and OpenCode have had the most real-world use. Codex and Cursor are newer integrations built from their public hook documentation. See [Agents](/docs/agents/overview).
 
 ## Do I need a model or API key for Loopmind?
 

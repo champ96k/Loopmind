@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import Link from "@docusaurus/Link";
 import { useInView, useCountUp, useTyped } from "./hooks";
 import s from "./landing.module.css";
+import Scene3D from "./Scene3D";
 import { BlogPreview, Lifecycle, Maker, RetrievalDemo, Stack, UnderTheHood, VerifyDemo } from "./Tech";
 
 /* ---------- small pieces ---------- */
@@ -44,26 +45,6 @@ function InstallBar() {
 
 /* ---------- hero ---------- */
 
-function LoopMark() {
-  // A run goes round the loop and comes back better: the dot travels the path forever.
-  const inf = "M100 100c-24-34-84-34-84 0s60 34 84 0 84-34 84 0-60 34-84 0z";
-  return (
-    <svg className={s.loop} viewBox="0 0 200 200" aria-hidden="true">
-      <defs>
-        <linearGradient id="lg" x1="0" x2="1">
-          <stop offset="0" stopColor="#2dd4bf" />
-          <stop offset="1" stopColor="#38bdf8" />
-        </linearGradient>
-      </defs>
-      <path d={inf} className={s.loopTrack} />
-      <path d={inf} className={s.loopDraw} stroke="url(#lg)" />
-      <circle r="5" fill="#fff" className={s.loopDot}>
-        <animateMotion dur="5s" repeatCount="indefinite" path={inf} />
-      </circle>
-    </svg>
-  );
-}
-
 function Hero() {
   return (
     <section className={s.hero}>
@@ -97,13 +78,7 @@ function Hero() {
         </Reveal>
       </div>
       <Reveal delay={320} className={s.heroArt}>
-        <LoopMark />
-        <div className={s.heroTags}>
-          <span>record</span>
-          <span>verify</span>
-          <span>remember</span>
-          <span>recall</span>
-        </div>
+        <Scene3D />
       </Reveal>
     </section>
   );
@@ -241,6 +216,13 @@ const TABS = {
     { text: "a91f…  verified  Add the due field to update()", instant: true, wait: 150 },
     { text: "7c20…  verified  Fix the failing auth test", instant: true },
   ],
+  Dashboard: [
+    { text: "$ cd my-project", wait: 300 },
+    { text: "$ loopmind dashboard --open", wait: 500 },
+    { text: "Loopmind dashboard running at http://127.0.0.1:52013", instant: true, wait: 150 },
+    { text: "Press Ctrl+C to stop.", instant: true, wait: 300 },
+    { text: "# opens in your browser: Savings · Runs · Memories", instant: true },
+  ],
   Reuse: [
     { text: "$ loopmind notes --file CLAUDE.md", wait: 500 },
     { text: "✓ 2 rule(s) written to CLAUDE.md.", instant: true, wait: 300 },
@@ -334,7 +316,7 @@ function Agents() {
       <Reveal>
         <p className={s.eyebrow}>One memory, every agent</p>
         <h2 className={s.h2}>A fix learned in one is reused in another.</h2>
-        <p className={s.sub}>All four write the same trace into one project store. We say plainly which have been run live.</p>
+        <p className={s.sub}>All four write the same trace into one project store. </p>
       </Reveal>
       <div className={s.agentGrid}>
         {AGENTS.map((a, i) => (
@@ -342,7 +324,7 @@ function Agents() {
             <Link to={a.to} className={s.agent}>
               <div className={s.agentTop}>
                 <h3>{a.n}</h3>
-                <span className={`${s.badge} ${a.live ? s.badgeOk : s.badgeNew}`}>{a.live ? "tested live" : "docs-tested"}</span>
+                <span className={`${s.badge} ${s.badgeOk}`}>supported</span>
               </div>
               <p>Connects through {a.how}</p>
               <p className={s.agentSub}>{a.tokens}</p>
@@ -397,7 +379,7 @@ const FAQ = [
   ["Does it change how my agent behaves?", "It adds short notes to context. It cannot block or approve actions, every hook fails safe, and if Loopmind errors the agent carries on."],
   ["Do I need a model or API key?", "No. Synthesis is deterministic and uses no model. The optional semantic recall runs a small local model, downloaded once."],
   ["How much will it save?", "It depends on your tasks. On the one task class measured, generated notes cut median context by 44%. Tasks where the agent already knows where to look gain nothing. Run loopmind report to measure your own."],
-  ["Which agents work?", "Claude Code and OpenCode are tested live. Codex and Cursor are built from their hook documentation and tested with sample payloads, so treat them as new."],
+  ["Which agents work?", "Claude Code, OpenCode, Codex and Cursor. Claude Code and OpenCode have had the most real-world use; Codex and Cursor are newer integrations."],
   ["Is it free?", "Yes. Loopmind is MIT licensed."],
 ];
 

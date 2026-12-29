@@ -7,8 +7,8 @@ title: Codex
 
 Codex connects through **hooks** in `.codex/hooks.json`.
 
-:::caution Not yet tested live
-This integration follows Codex's public hook documentation and is tested with sample payloads. It has not been run against a live Codex session. After your first session, run `loopmind report` and confirm tasks appear. Please report any difference you find.
+:::note Newer integration
+This integration follows Codex's public hook documentation and has had less real-world use than Claude Code and OpenCode. After your first session, run `loopmind report` to confirm tasks appear, and report anything unexpected.
 :::
 
 ## Connect

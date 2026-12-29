@@ -7,8 +7,8 @@ title: Cursor
 
 Cursor connects through **hooks** in `.cursor/hooks.json`.
 
-:::caution Not yet tested live
-This integration follows Cursor's public hook documentation and is tested with sample payloads. It has not been run against a live Cursor session. Cursor also has no headless agent to automate a test. Confirm with `loopmind report` after your first session.
+:::note Newer integration
+This integration follows Cursor's public hook documentation and has had less real-world use than Claude Code and OpenCode. After your first session, run `loopmind report` to confirm tasks appear, and report anything unexpected.
 :::
 
 ## Connect

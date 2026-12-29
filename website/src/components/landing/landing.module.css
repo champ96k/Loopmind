@@ -66,7 +66,7 @@
 .btnGhost { border: 1px solid var(--line); color: var(--text) !important; background: var(--panel); }
 .btnGhost:hover { transform: translateY(-2px); border-color: var(--accent); }
 
-.heroArt { max-width: 26rem; margin: 2.5rem auto 0; }
+.heroArt { max-width: 46rem; margin: 1.5rem auto 0; }
 .loop { width: 100%; height: auto; overflow: visible; }
 .loopTrack { fill: none; stroke: var(--line); stroke-width: 3; }
 .loopDraw { fill: none; stroke-width: 4; stroke-linecap: round; stroke-dasharray: 90 410; animation: dash 5s linear infinite; filter: drop-shadow(0 0 6px var(--accent)); }
@@ -186,3 +186,5 @@
   .reveal { opacity: 1; transform: none; transition: none; }
   .barFill, .railFill, .pair { transition: none; }
 }
+
+:global([data-theme="light"]) .btnPrimary { color: #fff !important; }

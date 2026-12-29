@@ -46,11 +46,14 @@ To connect one agent by name:
 loopmind install claude-code    # or: opencode | codex | cursor
 ```
 
-Then check everything:
+Then check everything, and look at it in your browser:
 
 ```bash
 loopmind doctor
+loopmind dashboard --open
 ```
+
+The [dashboard](/docs/guides/dashboard) shows each task, memory and saving for the project. Run it from the project folder.
 
 `doctor` prints `✓ No problems found.` when the setup is healthy, or lists what to fix.
 
