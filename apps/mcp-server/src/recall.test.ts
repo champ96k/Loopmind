@@ -189,6 +189,22 @@ describe("renderProcedureNote", () => {
       expect(renderAgentsSection([fix(root, "task", "a")], root)).toBe("");
     });
 
+    it("leaves out rules titled like chat, trims leading punctuation, and keeps only the first command of a chain", () => {
+      const root = layout();
+      const chat = { ...fix(root, "task", "a"), intent: "continue" };
+      expect(renderAgentsSection([chat], root)).toBe("");
+      const noisy = {
+        ...fix(root, "task", "b"),
+        intent: ". Fix the task update ignoring its priority value",
+        verification: { command: 'npm test 2>&1 | grep -E "fail"; node --check a.js && echo OK', exitCode: 0, relevanceChecked: true },
+      };
+      const section = renderAgentsSection([noisy], root);
+      expect(section).toContain("Fix the task update");
+      expect(section).not.toContain("- src/*/model.js (note, task): .");
+      expect(section).toContain("Check: `npm test`");
+      expect(section).not.toContain("grep");
+    });
+
     it("does not touch a file when there is nothing to write", () => {
       expect(mergeAgentsFile("# Mine\n", "")).toBe("# Mine\n");
     });

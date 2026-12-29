@@ -276,9 +276,15 @@ export function renderAgentsSection(procedures: Procedure[], repoRoot: string): 
     const change = (p.changes ?? []).find((c) => rel(c.file) === file) ?? (p.changes ?? [])[0];
     let check = p.verification.command.replaceAll(`cd ${repoRoot} && `, "");
     if (siblings.length > 0) check = check.replace(new RegExp(`(?<![A-Za-z0-9])${own}(?![A-Za-z0-9])`, "g"), "<name>");
-    const intent = p.intent.replace(/\s+/g, " ");
+    const intent = p.intent.replace(/\s+/g, " ").replace(/^[^A-Za-z0-9]+/, "");
+    // "continue" or "yes proceed" says nothing about the task, so a rule titled that way would only be noise.
+    if (intent.split(" ").length < 4) continue;
     const title = intent.length > 90 ? `${intent.slice(0, 90)}…` : intent;
-    const fix = change ? ` Fix that worked: \`${change.from}\` -> \`${change.to}\`.` : "";
+    // A long literal is a pasted block, not a pattern an agent can apply to a sibling.
+    const fix = change && change.from.length + change.to.length <= 160 ? ` Fix that worked: \`${change.from}\` -> \`${change.to}\`.` : "";
+    // Keep the first command of a chain. The rest is usually output filtering that a rule should not repeat.
+    check = check.split(/ \| |; | && /)[0]!.replace(/\s+2>&1$/, "");
+    if (check.length < 3 || check.length > MAX_COMMAND_CHARS) continue;
     entries.set(key, `- ${place}: ${title}.${fix} Check: \`${check}\`${siblings.length > 0 ? " (<name> is the directory)" : ""}.`);
   }
 
