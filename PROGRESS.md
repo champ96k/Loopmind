@@ -132,6 +132,23 @@ While setting up that bug-hunt-class automatic-recall test (user explicitly said
   2. **Firm wording** ("this kind of fix already worked... apply the Fix pattern, skip searching") in `midrun`: -12% median and mean, 14/18 cheaper, tool calls 9.7 -> 9.9.
   - **Result: neither change moves the saving beyond the earlier 10-20%.** The earlier hypothesis (the file wins because its rule is general and read first, and the note is hedged and late) is not supported: the note now names siblings and speaks firmly, and the agent still explores for as many steps. Firm wording reverted (no gain, more risk on a wrong note); the sibling line stays (harmless, tested). `midrun` stays the default (-18% vs -3% for `prompt`).
   - **What this leaves:** Loopmind's measured saving is about 10-20% of context on a repeated task and about 0-10% of tool calls, against about 55% and 66% for a hand-written file written with knowledge of the bug class. Not a reason to start Phase 2 retrieval: recall already fires on every matching task.
+- **Seventh A/B, generated notes (2026-12-29), same three classes, 6 pairs each, all 54 runs passed (verifier restored before scoring).** New arm `notes`: a fresh project with no memory, whose `AGENTS.md` is what `loopmind notes` generated from one earlier verified run. Loopmind recall (`midrun`) is the other arm.
+
+  | Class | Arm | Context median (vs none) | Tool calls | Pairs cheaper |
+  | --- | --- | --- | --- | --- |
+  | fields | notes | 101k (-32%) | 3.8 | 6/6 |
+  | fields | recall | 129k (-13%) | 7.7 | 4/6 |
+  | rules | notes | 79k (-57%) | 3.3 | 6/6 |
+  | rules | recall | 154k (-15%) | 10.5 | 5/6 |
+  | defaults | notes | 98k (-47%) | 4.2 | 6/6 |
+  | defaults | recall | 136k (-26%) | 8.7 | 4/6 |
+  | all 18 | notes | 90k (-44%, mean -42%) | 3.8 vs 10.6 | 18/18 |
+  | all 18 | recall | 135k (-16%, mean -17%) | 8.9 vs 10.6 | 13/18 |
+
+  - **Positive result:** a rule written into the instruction file at session start, generated automatically from one verified run, cut context 44% and tool calls by about 64%, in 18 of 18 pairs. This is the first mechanism that comes near the hand-written file (-55%, 3.7 calls) and it needs no human effort. Recall injected during the task stays at about -16%. `loopmind notes` is therefore the main mechanism; recall is secondary.
+  - **Caveats:** one model, three synthetic task classes in a 12-file project, each rule made from a single earlier run on a task of the same kind. The rule is paid on every session, including unrelated ones (up to 1500 characters, about 400 tokens, mostly cached); that cost is NOT measured yet. A wrong rule could mislead the agent: the verifier caught nothing wrong here, but only one rule existed per project.
+  - **Real data (youtubeflix-extension, 4 recalled tasks):** none could be compared yet (no unaided run of the same task in a fresh session), and one recalled task used 24 calls / 753k context against 10 calls / 220k when the memory was made. One run, unexplained, not a conclusion, but a reason to watch real use.
+  - **Shipped:** `loopmind notes [--print] [--file CLAUDE.md]`, section refreshed on `synthesize` for projects that ran `notes` once, `loopmind report [--days N]`.
 - **Next measurement:** 10+ pairs, a second task shape (not a field-drop bug), then two weeks of real use. The youtubeflix-extension project's real data (6 runs, 1 recall, almost no repeated tasks) says real repeat rate is the limit, not matching quality.
 
 ---

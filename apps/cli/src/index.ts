@@ -8,7 +8,7 @@ import { AGENTS_START, mergeAgentsFile, renderAgentsSection, type ProcedureLifec
 import { readTrace } from "@loopmind/trace-store";
 import { ProcedureStore } from "@loopmind/procedure-store";
 import { syncTraceIntoStore } from "@loopmind/synthesis";
-import { startDashboardServer } from "@loopmind/dashboard";
+import { computeSavings, startDashboardServer } from "@loopmind/dashboard";
 import { closestCommand, createTheme, renderHelp, renderLogo, renderRows, VERSION, type CommandHelp, type StatusRow } from "./ui.js";
 
 const out = createTheme(process.stdout);
@@ -175,10 +175,10 @@ async function cmdDoctor(root: string): Promise<void> {
 
 const AGENTS_FILE = "AGENTS.md";
 
-/** Rewrites the Loopmind section of AGENTS.md from the current memories. Returns how many rules it holds. */
-async function refreshAgentsFile(root: string, store: ProcedureStore): Promise<number> {
+/** Rewrites the Loopmind section of an instruction file from the current memories. Returns how many rules it holds. */
+async function refreshAgentsFile(root: string, store: ProcedureStore, file = AGENTS_FILE): Promise<number> {
   const section = renderAgentsSection(store.listByProject(root, root), root);
-  const path = join(root, AGENTS_FILE);
+  const path = join(root, file);
   const existing = await readFile(path, "utf8").catch(() => "");
   const next = mergeAgentsFile(existing, section);
   if (next !== existing) await writeFile(path, next);
@@ -192,8 +192,63 @@ async function cmdNotes(root: string, ...flags: string[]): Promise<void> {
       console.log(renderAgentsSection(store.listByProject(root, root), root) || out.dim("No verified memories to write yet."));
       return;
     }
-    const rules = await refreshAgentsFile(root, store);
-    console.log(rules === 0 ? out.dim("No verified memories to write yet, so AGENTS.md was not changed.") : `${out.good("✓")} ${rules} rule(s) written to ${AGENTS_FILE}. Your own text in that file is untouched.`);
+    // Claude Code reads CLAUDE.md, most other agents read AGENTS.md.
+    const at = flags.indexOf("--file");
+    const file = at !== -1 && flags[at + 1] ? flags[at + 1]! : AGENTS_FILE;
+    const rules = await refreshAgentsFile(root, store, file);
+    console.log(rules === 0 ? out.dim(`No verified memories to write yet, so ${file} was not changed.`) : `${out.good("✓")} ${rules} rule(s) written to ${file}. Your own text in that file is untouched.`);
+  } finally {
+    store.close();
+  }
+}
+
+async function cmdReport(root: string, ...flags: string[]): Promise<void> {
+  const at = flags.indexOf("--days");
+  const days = at !== -1 ? Number(flags[at + 1]) || 7 : 7;
+  const since = new Date(Date.now() - days * 86_400_000).toISOString();
+  const store = await ProcedureStore.open(join(root, PROCEDURE_DB_FILE));
+  try {
+    const all = store.listRuns(root, root).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const firstOfSession = new Set<string>();
+    const seen = new Set<string>();
+    for (const run of all) {
+      if (!seen.has(run.sessionId)) firstOfSession.add(run.id);
+      seen.add(run.sessionId);
+    }
+    const runs = all.filter((run) => run.createdAt >= since);
+    if (runs.length === 0) {
+      console.log(out.dim(`No tasks recorded in the last ${days} day(s).`));
+      return;
+    }
+    const ctx = (run: (typeof runs)[number]) => (run.tokenUsage ? run.tokenUsage.input + run.tokenUsage.cacheRead + run.tokenUsage.cacheWrite : undefined);
+    console.log(out.bold(`Last ${days} day(s): ${runs.length} task(s)`));
+    for (const run of runs) {
+      const c = ctx(run);
+      console.log(
+        [
+          run.createdAt.slice(5, 16).replace("T", " "),
+          run.verificationStatus === "verified" ? out.good("verified ") : out.dim(run.verificationStatus.slice(0, 9).padEnd(9)),
+          String(run.toolCallCount).padStart(3) + " calls",
+          (c === undefined ? "    -" : `${Math.round(c / 1000)}k`.padStart(5)) + " ctx",
+          run.recalledProcedureId ? out.accent("memory ") : "       ",
+          firstOfSession.has(run.id) ? "fresh " : out.dim("later "),
+          run.intent.replace(/\s+/g, " ").slice(0, 60),
+        ].join("  "),
+      );
+    }
+    // Each memory-assisted task is compared with the unaided runs of the same task, and only if it opened its own session.
+    const savings = computeSavings(all, store.listByProject(root, root));
+    console.log("");
+    console.log(`Passed a check: ${runs.filter((r) => r.verificationStatus === "verified").length}/${runs.length}. Memories saved: ${store.listByProject(root, root).filter((p) => p.lifecycleState === "verified").length}.`);
+    if (savings.measuredWithTokens > 0) {
+      const kind = savings.contextSaved >= 0 ? "saved" : "cost extra";
+      console.log(`Memory recall: ${savings.measuredWithTokens} comparable task(s), ${Math.abs(Math.round(savings.contextSaved / 1000))}k context ${kind} in total (${savings.cheaper} cheaper, ${savings.costlier} costlier). Confidence: ${savings.confidence}.`);
+    } else if (savings.recalledRuns > 0) {
+      console.log(out.dim(`${savings.recalledRuns} task(s) used a memory but none can be compared yet: each needs its own fresh session and an earlier unaided run of the same task.`));
+    } else {
+      console.log(out.dim("No task has used a memory yet."));
+    }
+    console.log(out.dim("A rule you wrote into AGENTS.md with `loopmind notes` is not counted as a memory here; it just makes the agent start closer to the answer."));
   } finally {
     store.close();
   }
@@ -360,7 +415,8 @@ const COMMANDS: Command[] = [
   { name: "resume", group: "Capture", description: "Start recording again", run: cmdResume },
   { name: "trace show", group: "Capture", description: "List the recorded events", run: cmdTraceShow },
   { name: "synthesize", args: "[--rebuild]", group: "Memory", description: "Turn recorded work into procedures", run: cmdSynthesize },
-  { name: "notes", args: "[--print]", group: "Memory", description: "Write what Loopmind learned into AGENTS.md", run: cmdNotes },
+  { name: "report", args: "[--days 7]", group: "View", description: "Tasks, cost and memory use over a period", run: cmdReport },
+  { name: "notes", args: "[--print] [--file CLAUDE.md]", group: "Memory", description: "Write what Loopmind learned into AGENTS.md", run: cmdNotes },
   { name: "procedure list", group: "Memory", description: "List saved procedures", run: cmdProcedureList },
   { name: "procedure show", args: "<id>", group: "Memory", description: "Show a procedure's steps", run: cmdProcedureShow },
   { name: "procedure explain", args: "<id>", group: "Memory", description: "Show why a procedure was saved", run: cmdProcedureExplain },

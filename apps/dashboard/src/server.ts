@@ -53,6 +53,8 @@ async function serveStatic(res: import("node:http").ServerResponse, pathname: st
   }
 }
 
+export { computeSavings } from "./savings.js";
+
 export interface DashboardServerOptions {
   procedureDbPath: string;
   /** Path to the current trace file; synced into the store before every API request so the dashboard never needs a separate manual `synthesize` step. */
