@@ -1,6 +1,6 @@
 // Shared domain types and utilities used across the engine.
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
 /** Stable hash of a normalized intent string, used for exact-match recall. Must stay identical wherever a Procedure's intentHash is computed or queried. */
@@ -262,6 +262,17 @@ export function renderAgentsSection(procedures: Procedure[], repoRoot: string): 
     const place = siblings.length > 0 ? `${join(dirname(dirname(file)), "*", basename(file))} (${[own, ...siblings.map((d) => basename(d))].sort().join(", ")})` : file;
     const key = place;
     if (entries.has(key)) continue;
+    // A rule describes a code pattern. If neither the old nor the new form is anywhere in those files any more,
+    // the code was reworked and the rule would send the agent after something that is not there.
+    const change0 = (p.changes ?? []).find((c) => rel(c.file) === file) ?? (p.changes ?? [])[0];
+    if (change0 && ![file, ...siblings.map((d) => join(d, basename(file)))].some((f) => {
+      try {
+        const text = readFileSync(join(repoRoot, f), "utf8");
+        return text.includes(change0.from) || text.includes(change0.to);
+      } catch {
+        return false;
+      }
+    })) continue;
     const change = (p.changes ?? []).find((c) => rel(c.file) === file) ?? (p.changes ?? [])[0];
     let check = p.verification.command.replaceAll(`cd ${repoRoot} && `, "");
     if (siblings.length > 0) check = check.replace(new RegExp(`(?<![A-Za-z0-9])${own}(?![A-Za-z0-9])`, "g"), "<name>");

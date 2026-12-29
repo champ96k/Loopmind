@@ -149,6 +149,7 @@ While setting up that bug-hunt-class automatic-recall test (user explicitly said
   - **Caveats:** one model, three synthetic task classes in a 12-file project, each rule made from a single earlier run on a task of the same kind. The rule is paid on every session, including unrelated ones (up to 1500 characters, about 400 tokens, mostly cached); that cost is NOT measured yet. A wrong rule could mislead the agent: the verifier caught nothing wrong here, but only one rule existed per project.
   - **Real data (youtubeflix-extension, 4 recalled tasks):** none could be compared yet (no unaided run of the same task in a fresh session), and one recalled task used 24 calls / 753k context against 10 calls / 220k when the memory was made. One run, unexplained, not a conclusion, but a reason to watch real use.
   - **Shipped:** `loopmind notes [--print] [--file CLAUDE.md]`, section refreshed on `synthesize` for projects that ran `notes` once, `loopmind report [--days N]`.
+- **Roadmap pick after the notes result (2026-12-29): stop benchmarking, ship.** Phase 2 retrieval (vectors, embeddings) is not what limits savings (recall already fires on every matching task), so it stays deferred. Done instead: a generated rule is dropped when neither its old nor its new code pattern is in the files it covers (a Phase 3 invalidation, so `AGENTS.md` does not send the agent after code that was reworked), and `loopmind recall`. Not run: the unrelated-task and wrong-rule risk tests (harness committed, run cancelled); the rule is capped at about 400 tokens and the verifier still decides pass/fail. Next on the roadmap: Claude Code adapter (Phase 4) after the real-use week.
 - **Next measurement:** 10+ pairs, a second task shape (not a field-drop bug), then two weeks of real use. The youtubeflix-extension project's real data (6 runs, 1 recall, almost no repeated tasks) says real repeat rate is the limit, not matching quality.
 
 ---
@@ -242,7 +243,7 @@ Not one of the PRD's phases; added to make runs and procedures inspectable. A lo
 - [ ] Cheap ranking signals
 - [ ] Automatic injection for the first adapter
 - [ ] One shared retrieval core for MCP and auto-injection
-- [ ] `loopmind recall`, `loopmind explain`
+- [x] `loopmind recall <task>` (2026-12-29; `loopmind procedure explain` already existed)
 - [ ] Latency benchmark in CI
  
 **Exit criteria**

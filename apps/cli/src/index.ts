@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { OpencodeAdapter } from "@loopmind/adapter-opencode";
 import type { AgentAdapter } from "@loopmind/adapter-sdk";
-import { AGENTS_START, mergeAgentsFile, renderAgentsSection, type ProcedureLifecycleState } from "@loopmind/core";
+import { AGENTS_START, mergeAgentsFile, recallProcedure, renderAgentsSection, renderProcedureNote, type ProcedureLifecycleState } from "@loopmind/core";
 import { readTrace } from "@loopmind/trace-store";
 import { ProcedureStore } from "@loopmind/procedure-store";
 import { syncTraceIntoStore } from "@loopmind/synthesis";
@@ -254,6 +254,21 @@ async function cmdReport(root: string, ...flags: string[]): Promise<void> {
   }
 }
 
+async function cmdRecall(root: string, ...words: string[]): Promise<void> {
+  const query = words.join(" ").trim();
+  if (query === "") {
+    console.log(out.dim("Usage: loopmind recall <what you are about to do>"));
+    return;
+  }
+  const store = await ProcedureStore.open(join(root, PROCEDURE_DB_FILE));
+  try {
+    const procedure = recallProcedure(store, { query, projectId: root, repoRoot: root });
+    console.log(procedure ? `${renderProcedureNote(procedure)}\n\n${out.dim(`See why: loopmind procedure explain ${procedure.id}`)}` : out.dim("No saved memory matches that task."));
+  } finally {
+    store.close();
+  }
+}
+
 async function cmdSynthesize(root: string, ...flags: string[]): Promise<void> {
   const tracePath = join(root, TRACE_FILE);
   const store = await ProcedureStore.open(join(root, PROCEDURE_DB_FILE));
@@ -415,6 +430,7 @@ const COMMANDS: Command[] = [
   { name: "resume", group: "Capture", description: "Start recording again", run: cmdResume },
   { name: "trace show", group: "Capture", description: "List the recorded events", run: cmdTraceShow },
   { name: "synthesize", args: "[--rebuild]", group: "Memory", description: "Turn recorded work into procedures", run: cmdSynthesize },
+  { name: "recall", args: "<task>", group: "Memory", description: "Show the memory the agent would be given for a task", run: cmdRecall },
   { name: "report", args: "[--days 7]", group: "View", description: "Tasks, cost and memory use over a period", run: cmdReport },
   { name: "notes", args: "[--print] [--file CLAUDE.md]", group: "Memory", description: "Write what Loopmind learned into AGENTS.md", run: cmdNotes },
   { name: "procedure list", group: "Memory", description: "List saved procedures", run: cmdProcedureList },

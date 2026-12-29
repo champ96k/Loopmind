@@ -140,7 +140,7 @@ describe("renderProcedureNote", () => {
       const root = mkdtempSync(join(tmpdir(), "agents-"));
       for (const entity of ["task", "note"]) {
         mkdirSync(join(root, "src", entity), { recursive: true });
-        writeFileSync(join(root, "src", entity, "model.js"), "");
+        writeFileSync(join(root, "src", entity, "model.js"), "export const FIELDS = ['title'];\n");
       }
       return root;
     }
@@ -178,6 +178,15 @@ describe("renderProcedureNote", () => {
       expect(second).toContain("new");
       expect(second).not.toContain("old");
       expect(second.match(/loopmind:start/g)).toHaveLength(1);
+    });
+
+    it("drops a rule once its code pattern is gone from every file it covers", () => {
+      const root = layout();
+      writeFileSync(join(root, "src", "task", "model.js"), "export const FIELDS = ['title', 'x'];\n");
+      expect(renderAgentsSection([fix(root, "task", "a")], root)).toContain("src/*/model.js");
+      writeFileSync(join(root, "src", "task", "model.js"), "export const SCHEMA = {};\n");
+      writeFileSync(join(root, "src", "note", "model.js"), "export const SCHEMA = {};\n");
+      expect(renderAgentsSection([fix(root, "task", "a")], root)).toBe("");
     });
 
     it("does not touch a file when there is nothing to write", () => {
