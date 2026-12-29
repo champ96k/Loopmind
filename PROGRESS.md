@@ -110,6 +110,23 @@ While setting up that bug-hunt-class automatic-recall test (user explicitly said
 - **Bug found in real use (2026-12-29): new prompts did not appear as runs.** `mergeFollowUps` folded any prompt into the previous run when it touched no file the previous run had not, so a full task statement editing the same files, or a chat prompt like "hello" that touched nothing (a vacuous match), disappeared into the earlier run. Now only a short prompt (8 words or fewer) can be a follow-up, and a prompt that touched no file must have run a shell command. Tested. `loopmind synthesize --rebuild` rebuilds the runs table from the trace (memories kept) for projects that already stored merged runs; run on youtubeflix-extension it turned 8 merged rows into 12 correct ones.
 - **Dashboard comparison was unfair mid-session (2026-12-29, from a real screenshot).** One recalled run showed "-2.1M tokens saved" because it was the third task in a long conversation: about 64k context per request against 16k for the baseline, which is conversation history and not the memory. Savings now compare only runs that opened their own session, and a recalled run that did not is labelled "not comparable" with the reason, instead of a misleading red number. To measure a memory in real use, give each task its own session.
 - **Known limit:** an agent that pipes its check (`npm test 2>&1 | tail -15`) cannot be proven to have passed, because the pipe hides the exit code, so the run stays "not confirmed" and makes no memory. Asking for the check "without piping" avoids it.
+- **Fifth A/B, three arms on three task classes (2026-12-29), `claude-agent/claude-sonnet-5`, 6 pairs per class, 54 runs, all 54 passed a verifier that is restored from a pristine copy before scoring (the agent cannot edit it).** Arms: no memory; a hand-written `AGENTS.md` (layout, the usual cause of this bug class, the check command) and no memory; Loopmind `midrun`.
+
+  | Class | Arm | Context median (vs none) | Tool calls | Pairs cheaper than none |
+  | --- | --- | --- | --- | --- |
+  | fields | AGENTS.md | 99k (-28%) | 5.0 | 6/6 |
+  | fields | Loopmind | 129k (-7%) | 7.8 | 4/6 |
+  | rules | AGENTS.md | 78k (-52%) | 3.0 | 6/6 |
+  | rules | Loopmind | 164k (+1%) | 11.7 | 3/6 |
+  | defaults | AGENTS.md | 78k (-58%) | 3.0 | 6/6 |
+  | defaults | Loopmind | 117k (-37%) | 8.3 | 5/6 |
+  | all 18 | AGENTS.md | 78k (-55%) | 3.7 vs 11.1 | 18/18 |
+  | all 18 | Loopmind | 137k (-21%) | 9.3 vs 11.1 | 12/18 |
+
+  - **Negative result: the stop condition "the abstraction is no better than a hand-maintained instruction file" is met on this benchmark.** The file was cheaper than Loopmind in 18 of 18 pairs, and it cut tool calls by two thirds where Loopmind cut them by 16%.
+  - **Caveat in Loopmind's disfavour of the comparison:** the file was written by someone who already knew the bug class, which is the best case for a file. Loopmind wrote its note itself from one earlier run, with no human effort. The file also pays its cost on every run, including unrelated ones, which this benchmark does not include.
+  - **Why the file wins (hypothesis, not yet tested):** it states the cause as a rule that applies to any entity ("the field list in `model.js`"), and it is read before the first step. Loopmind's note is a recipe from one entity (`src/task/...`), arrives at the third call, and the agent must map it to the new entity.
+  - **`rules` regressed against the earlier matrix** (-10% median then, +1% now). Same task, same model: the difference is run-to-run noise or the pipefail change; unresolved.
 - **Next measurement:** 10+ pairs, a second task shape (not a field-drop bug), then two weeks of real use. The youtubeflix-extension project's real data (6 runs, 1 recall, almost no repeated tasks) says real repeat rate is the limit, not matching quality.
 
 ---
@@ -364,7 +381,7 @@ Check these honestly at every phase gate. If any is true, stop and reassess rath
  
 - [ ] Verified procedures do not reduce repeat-task exploration (not true as of 2026-12-29: context -10% to -23%, tool calls -4% to -9%; stays unchecked)
 - [ ] Pass rate regresses when procedures are injected (not true: 108/108 runs passed with and without)
-- [ ] The abstraction is no better than a hand-maintained instruction file
+- [x] The abstraction is no better than a hand-maintained instruction file *(**met on 2026-12-29**: AGENTS.md was cheaper than Loopmind in 18/18 pairs; see the fifth A/B. Not final: the file was written with knowledge of the bug class)*
 - [ ] Synthesis cost cannot be amortized at realistic repeat counts
 - [ ] Stale procedures cannot be reliably suppressed (a memory is skipped when any edited file is missing; unit-tested 2026-12-29)
 - [ ] Hook overhead drives uninstalls

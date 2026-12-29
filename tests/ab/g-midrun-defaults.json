@@ -1,0 +1,69 @@
+{
+  "control": [
+    {
+      "passed": true,
+      "toolCalls": 13,
+      "recalled": false,
+      "contextSent": 184403,
+      "newTokens": 1745
+    },
+    {
+      "passed": true,
+      "toolCalls": 14,
+      "recalled": false,
+      "contextSent": 185568,
+      "newTokens": 1855
+    },
+    {
+      "passed": true,
+      "toolCalls": 11,
+      "recalled": false,
+      "contextSent": 182007,
+      "newTokens": 1534
+    },
+    {
+      "passed": true,
+      "toolCalls": 11,
+      "recalled": false,
+      "contextSent": 182065,
+      "newTokens": 1554
+    }
+  ],
+  "recall": [
+    {
+      "passed": true,
+      "toolCalls": 11,
+      "recalled": true,
+      "contextSent": 145372,
+      "newTokens": 2048
+    },
+    {
+      "passed": true,
+      "toolCalls": 13,
+      "recalled": false,
+      "contextSent": 166416,
+      "newTokens": 1814
+    },
+    {
+      "passed": true,
+      "toolCalls": 9,
+      "recalled": true,
+      "contextSent": 150191,
+      "newTokens": 1988
+    },
+    {
+      "passed": true,
+      "toolCalls": 8,
+      "recalled": true,
+      "contextSent": 144325,
+      "newTokens": 1523
+    }
+  ],
+  "file": [],
+  "seedCalls": [
+    12,
+    5,
+    12,
+    12
+  ]
+}

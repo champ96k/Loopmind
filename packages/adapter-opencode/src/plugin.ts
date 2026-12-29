@@ -1,4 +1,5 @@
 // OpenCode plugin entrypoint: wires real OpenCode 2 plugin hooks to normalization, policy, and the trace store.
+import { pipefailEnabled, withPipefail } from "./pipefail.js";
 import { readFile } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import { Plugin } from "@opencode/plugin";
@@ -151,6 +152,11 @@ export default Plugin.define({
           type: "tool.execute.before",
           properties: { sessionID: input.sessionID, tool: input.tool, callID: input.id, input: input.input },
         });
+        // Recorded as the agent wrote it; only what runs is changed, so a piped check can show its real exit code.
+        if (input.tool === "shell" && pipefailEnabled() && !(await isPaused(directory))) {
+          const changed = withPipefail(input.input);
+          if (changed) input.input = { ...(input.input as object), ...changed };
+        }
       }),
       ctx.tool.hook("execute.after", async (input) => {
         const pending = pendingBySession.get(input.sessionID);

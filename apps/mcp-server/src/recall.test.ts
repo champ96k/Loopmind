@@ -1,6 +1,9 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Procedure } from "@loopmind/core";
-import { hashIntent, renderProcedureNote } from "@loopmind/core";
+import { hashIntent, renderProcedureNote, sameLayoutDirs } from "@loopmind/core";
 import { ProcedureStore } from "@loopmind/procedure-store";
 import { recallProcedure } from "./recall.js";
 
@@ -113,6 +116,23 @@ describe("renderProcedureNote", () => {
     expect(note).toContain("Run: `pnpm build`");
     expect(note).not.toContain("x x x");
     expect(note).not.toContain("Search:");
+  });
+
+  it("says which sibling directories hold the same file, so the recipe can be applied to them", () => {
+    const root = mkdtempSync(join(tmpdir(), "layout-"));
+    for (const entity of ["task", "note", "event"]) {
+      mkdirSync(join(root, "src", entity), { recursive: true });
+      writeFileSync(join(root, "src", entity, "model.js"), "");
+    }
+    mkdirSync(join(root, "src", "shared"), { recursive: true });
+    writeFileSync(join(root, "src", "shared", "ids.js"), "");
+    expect(sameLayoutDirs(root, "src/task/model.js")).toEqual(["src/event", "src/note"]);
+    expect(sameLayoutDirs(root, "src/shared/ids.js")).toEqual([]);
+    expect(sameLayoutDirs(root, "README.md")).toEqual([]);
+    expect(sameLayoutDirs(join(root, "missing"), "src/task/model.js")).toEqual([]);
+
+    const note = renderProcedureNote(makeProcedure({ scope: { projectId: "p", repoRoot: root }, filesTouched: [join(root, "src/task/model.js")] }));
+    expect(note).toContain("src/task/model.js (same file in src/event, src/note");
   });
 
   it("stays within its size limit without cutting a command or path in half", () => {

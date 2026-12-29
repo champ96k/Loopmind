@@ -1,5 +1,7 @@
 // Shared domain types and utilities used across the engine.
 import { createHash } from "node:crypto";
+import { existsSync, readdirSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 
 /** Stable hash of a normalized intent string, used for exact-match recall. Must stay identical wherever a Procedure's intentHash is computed or queried. */
 export function hashIntent(intent: string): string {
@@ -213,6 +215,28 @@ const SEARCH_COMMAND = /^(?:cd [^&]+&& )?(?:git grep|grep|egrep|rg|ag|find|fd)\s
  * work happens: search, read, edit, run, verify. Parts that do not fit are
  * left out whole, because half a command or path is worse than none.
  */
+const MAX_SIBLINGS = 3;
+
+/**
+ * Other directories next to the edited file's directory that hold a file of the same name (`src/note/model.js`
+ * beside `src/task/model.js`). A fix made for one entity is usually the fix for its siblings, and saying so
+ * lets the agent apply the recipe to the entity it was actually asked about.
+ */
+export function sameLayoutDirs(repoRoot: string, file: string): string[] {
+  const parent = dirname(file);
+  const grand = dirname(parent);
+  if (parent === "." || grand === parent) return [];
+  try {
+    return readdirSync(join(repoRoot, grand), { withFileTypes: true })
+      .filter((d) => d.isDirectory() && d.name !== basename(parent) && existsSync(join(repoRoot, grand, d.name, basename(file))))
+      .map((d) => (grand === "." ? d.name : join(grand, d.name)))
+      .sort()
+      .slice(0, MAX_SIBLINGS);
+  } catch {
+    return [];
+  }
+}
+
 export function renderProcedureNote(procedure: Procedure): string {
   const root = procedure.scope.repoRoot;
   const shorten = (text: string) => text.replaceAll(`cd ${root} && `, "").replaceAll(`${root}/`, "");
@@ -239,7 +263,10 @@ export function renderProcedureNote(procedure: Procedure): string {
     .filter((command) => command !== check && command.length <= MAX_COMMAND_CHARS);
   const searches = commands.filter((command) => SEARCH_COMMAND.test(command));
   const others = commands.filter((command) => !SEARCH_COMMAND.test(command));
-  const edited = procedure.filesTouched.map(shorten);
+  const edited = procedure.filesTouched.map(shorten).map((file) => {
+    const siblings = sameLayoutDirs(root, file);
+    return siblings.length === 0 ? file : `${file} (same file in ${siblings.join(", ")}: edit the one the task names)`;
+  });
 
   // The check always fits, so its room is set aside before the optional lines.
   const verifyLine = `Verify: \`${check}\``;

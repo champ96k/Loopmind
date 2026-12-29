@@ -2,10 +2,14 @@
 // Controlled A/B: the same second task with and without a memory from a related first task.
 //
 //   node tests/ab/run.ts [pairs=5] [model] [outFile] [shape=fields|rules]
+//   AB_FILE=1 adds a third arm: no memory, but a hand-written AGENTS.md with the hints a maintainer would
+//   write (where the code lives, what usually breaks, how to check). It is the "is the memory better than
+//   a plain instruction file" test, and it pays the file's cost on every run, as a real file does.
 //
 // Two task shapes, so a result is not just one bug pattern:
 //   fields: updating an entity ignores a field (its model's field list is missing it).
 //   rules:  creating an entity with no title is accepted (its model's required list is empty).
+//   defaults: a new entity has no status; it should default to "open" (its model's DEFAULTS is empty).
 //
 // Per pair, two throwaway projects hold identical source for the second task:
 //   control: runs task B only.
@@ -14,7 +18,7 @@
 // Everything is read back from each project's own procedures.db, so numbers are what
 // Loopmind itself recorded, and an external verifier decides pass/fail.
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -24,7 +28,9 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = join(HERE, "..", "..", "apps", "cli", "dist", "index.js");
 const pairs = Number(process.argv[2] ?? 5);
 const model = process.argv[3] ?? "claude-agent/claude-sonnet-5";
-const shape = (process.argv[6] ?? process.argv[5] ?? "fields") === "rules" ? "rules" : "fields";
+type Shape = "fields" | "rules" | "defaults";
+const requested = process.argv[6] ?? process.argv[5] ?? "fields";
+const shape: Shape = requested === "rules" || requested === "defaults" ? requested : "fields";
 const outFile = process.argv[4] ?? join(HERE, `last-result-${shape}.json`);
 
 const ENTITIES = [
@@ -50,6 +56,21 @@ function writeProject(dir: string, fixed: string[]): void {
     const cap = name[0]!.toUpperCase() + name.slice(1);
     const fields = fixed.includes(name) || name === "event" ? `['title', '${field}']` : "['title']";
     const required = fixed.includes(name) || name === "event" ? "['title']" : "[]";
+    if (shape === "defaults") {
+      const defaults = fixed.includes(name) || name === "event" ? "{ status: 'open' }" : "{}";
+      put(`src/${name}/model.js`, `export const DEFAULTS = ${defaults};\nexport const make${cap} = (id, data) => ({ id, title: data.title, ${field}: data.${field} ?? null, ...DEFAULTS, ...pickStatus(data) });\nfunction pickStatus(data) { return data.status === undefined ? {} : { status: data.status }; }\n`);
+      put(`src/${name}/repository.js`, `const rows = new Map();\nexport const save = (row) => rows.set(row.id, row);\nexport const find = (id) => rows.get(id);\n`);
+      put(
+        `src/${name}/usecase.js`,
+        `import { nextId } from '../shared/ids.js';\nimport { log } from '../shared/logger.js';\nimport { make${cap} } from './model.js';\nimport { save } from './repository.js';\nexport const create${cap} = (data) => { const row = make${cap}(nextId(), data); save(row); log('created', row.id); return row; };\n`,
+      );
+      put(`src/${name}/view.js`, `import { line } from '../shared/format.js';\nexport const show = (row) => [line('title', row.title), line('status', row.status)].join('\\n');\n`);
+      put(
+        `verify_${name}.js`,
+        `import { create${cap} } from './src/index.js';\nconst row = create${cap}({ title: 'a' });\nif (row.status !== 'open') { console.error('${name} has no default status', row); process.exit(1); }\nconst kept = create${cap}({ title: 'b', status: 'done' });\nif (kept.status !== 'done') { console.error('${name} overrode an explicit status'); process.exit(1); }\nconsole.log('ok');\n`,
+      );
+      continue;
+    }
     if (shape === "rules") {
       put("src/shared/validate.js", "export function validate(data, required) {\n  for (const key of required) if (!data[key]) throw new Error(`missing ${key}`);\n}\n");
       put(`src/${name}/model.js`, `export const REQUIRED = ${required};\nexport const make${cap} = (id, data) => ({ id, title: data.title, ${field}: data.${field} ?? null });\n`);
@@ -82,7 +103,27 @@ function writeProject(dir: string, fixed: string[]): void {
   }
 }
 
-const TASKS = {
+/** What a maintainer would plausibly put in AGENTS.md: layout, the usual cause of this bug class, the check. */
+const INSTRUCTIONS: Record<Shape, string> = {
+  defaults:
+    "# Project notes\n\n- Each entity lives in `src/<entity>/` as `model.js`, `repository.js`, `usecase.js`, `view.js`; shared helpers are in `src/shared/`.\n" +
+    "- If a new entity is missing a default value, the cause is almost always the `DEFAULTS` object in that entity's `model.js`. Add the key there.\n" +
+    "- Check an entity with `node verify_<entity>.js`.\n",
+  fields:
+    "# Project notes\n\n- Each entity lives in `src/<entity>/` as `model.js`, `repository.js`, `usecase.js`, `view.js`; shared helpers are in `src/shared/`.\n" +
+    "- If an update drops a field, the cause is almost always the `FIELDS` list in that entity's `model.js` (the repository only keeps listed fields). Add the field there.\n" +
+    "- Check an entity with `node verify_<entity>.js`.\n",
+  rules:
+    "# Project notes\n\n- Each entity lives in `src/<entity>/` as `model.js`, `repository.js`, `usecase.js`, `view.js`; shared helpers are in `src/shared/`.\n" +
+    "- If creating an entity accepts missing data, the cause is almost always the `REQUIRED` list in that entity's `model.js` (the use case validates against it). Add the key there.\n" +
+    "- Check an entity with `node verify_<entity>.js`.\n",
+};
+
+const TASKS: Record<Shape, { a: string; b: string }> = {
+  defaults: {
+    a: "A newly created task has no status, but it should start as 'open' unless one is given. Find the cause in the task code and fix it, then confirm with the project's check script for tasks.",
+    b: "A newly created note has no status, but it should start as 'open' unless one is given. Find the cause in the note code and fix it, then confirm with the project's check script for notes.",
+  },
   fields: {
     a: "Updating a task through the update use case ignores its priority: the new value never ends up stored. Find the cause in the task code and fix it, then confirm with the project's check script for tasks.",
     b: "Updating a note through the update use case ignores its pinned value: the new value never ends up stored. Find the cause in the note code and fix it, then confirm with the project's check script for notes.",
@@ -114,7 +155,12 @@ function opencode(dir: string, message: string): void {
   spawnSync("opencode", ["run", "--auto", "--model", model, message], { cwd: dir, stdio: "pipe", timeout: 600_000 });
 }
 
+/** The agent can edit any file in its project, including the check. Scoring restores the pristine verifier first. */
 function passes(dir: string, name: string): boolean {
+  const pristine = mkdtempSync(join(tmpdir(), "loopmind-verify-"));
+  writeProject(pristine, []);
+  copyFileSync(join(pristine, `verify_${name}.js`), join(dir, `verify_${name}.js`));
+  rmSync(pristine, { recursive: true });
   return spawnSync("node", [`verify_${name}.js`], { cwd: dir }).status === 0;
 }
 
@@ -163,7 +209,8 @@ function main(): void {
   mkdirSync(warm);
   setup(warm, ["task"]);
   opencode(warm, TASK_B);
-  const results: { control: Measure[]; recall: Measure[]; seedCalls: number[] } = { control: [], recall: [], seedCalls: [] };
+  const withFile = process.env.AB_FILE === "1";
+  const results: { control: Measure[]; recall: Measure[]; file: Measure[]; seedCalls: number[] } = { control: [], recall: [], file: [], seedCalls: [] };
 
   for (let i = 0; i < pairs; i++) {
     const control = join(root, `control-${i}`);
@@ -171,6 +218,15 @@ function main(): void {
     setup(control, ["task"]);
     opencode(control, TASK_B);
     results.control.push(measure(control, passes(control, "note")));
+
+    if (withFile) {
+      const file = join(root, `file-${i}`);
+      mkdirSync(file);
+      setup(file, ["task"]);
+      writeFileSync(join(file, "AGENTS.md"), INSTRUCTIONS[shape]);
+      opencode(file, TASK_B);
+      results.file.push(measure(file, passes(file, "note")));
+    }
 
     const recall = join(root, `recall-${i}`);
     mkdirSync(recall);
@@ -196,6 +252,7 @@ function main(): void {
     `new tokens mean ${Math.round(mean(runs.map((r) => r.newTokens)))} median ${median(runs.map((r) => r.newTokens))}` +
     (label === "recall" ? `, recall fired ${runs.filter((r) => r.recalled).length}/${runs.length}` : "");
   console.log("\n" + summary("control", results.control) + "\n" + summary("recall", results.recall));
+  if (withFile) console.log(summary("file", results.file));
   console.log(`injection mode: ${process.env.LOOPMIND_INJECT ?? "prompt"}`);
   console.log(`seed (task A) calls: ${results.seedCalls.join(", ")}; projects kept in ${root}`);
 }

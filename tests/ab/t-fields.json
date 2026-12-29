@@ -1,0 +1,142 @@
+{
+  "control": [
+    {
+      "passed": true,
+      "toolCalls": 8,
+      "recalled": false,
+      "contextSent": 126695,
+      "newTokens": 1126
+    },
+    {
+      "passed": true,
+      "toolCalls": 7,
+      "recalled": false,
+      "contextSent": 125240,
+      "newTokens": 1078
+    },
+    {
+      "passed": true,
+      "toolCalls": 9,
+      "recalled": false,
+      "contextSent": 149380,
+      "newTokens": 1305
+    },
+    {
+      "passed": true,
+      "toolCalls": 11,
+      "recalled": false,
+      "contextSent": 167417,
+      "newTokens": 1511
+    },
+    {
+      "passed": true,
+      "toolCalls": 7,
+      "recalled": false,
+      "contextSent": 126425,
+      "newTokens": 1184
+    },
+    {
+      "passed": true,
+      "toolCalls": 11,
+      "recalled": false,
+      "contextSent": 182342,
+      "newTokens": 1586
+    }
+  ],
+  "recall": [
+    {
+      "passed": true,
+      "toolCalls": 8,
+      "recalled": true,
+      "contextSent": 150361,
+      "newTokens": 1825
+    },
+    {
+      "passed": true,
+      "toolCalls": 7,
+      "recalled": true,
+      "contextSent": 128188,
+      "newTokens": 1968
+    },
+    {
+      "passed": true,
+      "toolCalls": 7,
+      "recalled": true,
+      "contextSent": 127602,
+      "newTokens": 1988
+    },
+    {
+      "passed": true,
+      "toolCalls": 9,
+      "recalled": true,
+      "contextSent": 129350,
+      "newTokens": 1801
+    },
+    {
+      "passed": true,
+      "toolCalls": 7,
+      "recalled": true,
+      "contextSent": 107793,
+      "newTokens": 1789
+    },
+    {
+      "passed": true,
+      "toolCalls": 9,
+      "recalled": true,
+      "contextSent": 128985,
+      "newTokens": 1723
+    }
+  ],
+  "file": [
+    {
+      "passed": true,
+      "toolCalls": 6,
+      "recalled": false,
+      "contextSent": 99810,
+      "newTokens": 939
+    },
+    {
+      "passed": true,
+      "toolCalls": 5,
+      "recalled": false,
+      "contextSent": 80213,
+      "newTokens": 852
+    },
+    {
+      "passed": true,
+      "toolCalls": 5,
+      "recalled": false,
+      "contextSent": 98801,
+      "newTokens": 848
+    },
+    {
+      "passed": true,
+      "toolCalls": 6,
+      "recalled": false,
+      "contextSent": 99860,
+      "newTokens": 956
+    },
+    {
+      "passed": true,
+      "toolCalls": 5,
+      "recalled": false,
+      "contextSent": 99317,
+      "newTokens": 857
+    },
+    {
+      "passed": true,
+      "toolCalls": 3,
+      "recalled": false,
+      "contextSent": 77759,
+      "newTokens": 569
+    }
+  ],
+  "seedCalls": [
+    10,
+    8,
+    9,
+    10,
+    10,
+    9
+  ]
+}
