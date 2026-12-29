@@ -8,4 +8,4 @@ Decision for the owner; nothing here is final, and no license has been chosen.
 
 **Never uploaded in any edition:** raw transcripts, prompts, or file contents. Only sanitized procedures, and only after an explicit opt-in.
 
-**Open decision:** the license (for example Apache-2.0 for the local core, with the team backend under a separate commercial license). This needs your call and a review before the first public release.
+**License:** the local package is MIT (`LICENSE`). A future team backend could be licensed separately; that is still open.

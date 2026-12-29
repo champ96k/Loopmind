@@ -11,7 +11,7 @@
 ## Current focus
 
 - [ ] One week of normal use on real projects with `loopmind synthesize`, `loopmind notes` and `loopmind report --days 7`; then read context per task, notes used, and any wrong or unhelpful note
-- [ ] Decide the license (`docs/EDITIONS.md` has the open question)
+- [x] License: MIT for the local package (2026-12-30; revisit before any team backend)
 - [ ] Run the two risk tests that were built but not run: `AB_RISK=unrelated` (a note on an unrelated task) and `AB_RISK=wrong` (a note that no longer matches the code)
 
 ---
@@ -308,7 +308,7 @@ Not one of the PRD's phases; added to make runs and procedures inspectable. A lo
 - [x] Quick start — `README.md`
 - [x] Live checks of the packaged install (2026-12-29, this Mac, Node 24): **Claude Code 2.1.352** and **OpenCode 2.6.7** each ran a real task through the installed package. Capture, a verified run, a memory, notes in `CLAUDE.md`, token counts and the dashboard all worked (single tiny tasks, so these show it works, not that it saves). **Codex and Cursor were not run live** (Codex is not installed here; Cursor has no headless agent). Codex payloads were re-checked against its hook docs. `sh scripts/smoke.sh` repeats the install check. Found and fixed on the way: OpenCode projects without an `opencode.jsonc` were skipped, and a commented `opencode.jsonc` would have been overwritten (now parsed as JSONC, backed up, never overwritten if unreadable); `loopmind install <agent>` forces one.
 - [x] Publishable package — `pnpm bundle` builds `release/` (bundled CLI, hook runner, OpenCode plugin, MCP server, dashboard files, 2.9 MB). Tested by packing it, installing the tarball in an empty folder, and running `init`, `install`, a hook, `doctor`, `synthesize` and `dashboard` from there. **Not yet published to npm** (needs your npm login and the license decision). No docs site.
-- [ ] License decision made and reviewed
+- [x] License decision made: MIT for the local package (2026-12-30), chosen by the assistant on your instruction to "add license"; a review is still yours
 - [x] Edition boundaries drafted — `docs/EDITIONS.md` (needs your review)
 - [ ] Willingness-to-pay validated on collaboration and governance, not on the local store
  

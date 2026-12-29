@@ -22,6 +22,7 @@ for (const f of ["index", "mcp-server"]) {
 }
 cpSync("apps/dashboard/public", `${out}/public`, { recursive: true });
 cpSync("README.md", `${out}/README.md`);
+cpSync("LICENSE", `${out}/LICENSE`);
 
 writeFileSync(`${out}/plugin/package.json`, JSON.stringify({ name: "loopmind-opencode-plugin", private: true, type: "module", main: "./plugin.js", exports: { ".": "./plugin.js", "./server": "./plugin.js", "./plugin": "./plugin.js" } }, null, 2) + "\n");
 
@@ -29,10 +30,12 @@ const root = JSON.parse(readFileSync("package.json", "utf8"));
 writeFileSync(`${out}/package.json`, JSON.stringify({
   name: "loopmind",
   version: root.version,
+  license: "MIT",
+  author: "Tushar Nikam",
   description: "Procedural memory for coding agents: learns verified task procedures from agent sessions and hands them to the next session.",
   type: "module",
   bin: { loopmind: "./dist/index.js", "loopmind-mcp": "./dist/mcp-server.js" },
-  files: ["dist", "plugin", "public", "README.md"],
+  files: ["dist", "plugin", "public", "README.md", "LICENSE"],
   engines: { node: ">=22.5" },
   keywords: ["coding-agent", "claude-code", "opencode", "codex", "cursor", "memory", "mcp"],
   optionalDependencies: { "@huggingface/transformers": "^3.0.0" },
