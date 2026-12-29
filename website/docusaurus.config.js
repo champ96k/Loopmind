@@ -28,12 +28,14 @@ const config = {
   themeConfig:
     /** @type {import('@docusaurus/preset-classic').ThemeConfig} */
     ({
-      colorMode: { defaultMode: "light", respectPrefersColorScheme: true },
+      colorMode: { defaultMode: "dark", respectPrefersColorScheme: false },
       navbar: {
         title: "Loopmind",
         logo: { alt: "Loopmind", src: "img/logo.svg" },
         items: [
-          { type: "docSidebar", sidebarId: "docs", position: "left", label: "Documentation" },
+          { type: "docSidebar", sidebarId: "docs", position: "left", label: "Docs" },
+          { to: "/docs/agents/overview", label: "Agents", position: "left" },
+          { to: "/docs/results", label: "Results", position: "left" },
           { href: "https://www.npmjs.com/package/loopmind", label: "npm", position: "right" },
         ],
       },
