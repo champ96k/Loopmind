@@ -148,15 +148,19 @@ export default Plugin.define({
         }
       }),
       ctx.tool.hook("execute.before", async (input) => {
+        const changed = input.tool === "shell" && pipefailEnabled() && !(await isPaused(directory)) ? withPipefail(input.input) : undefined;
+        // Recorded as the agent wrote it, plus a flag saying pipefail was applied, so the classifier knows a piped
+        // check's exit code covers the whole pipeline.
         await recordEvent(adapter, writer, policy, directory, {
           type: "tool.execute.before",
-          properties: { sessionID: input.sessionID, tool: input.tool, callID: input.id, input: input.input },
+          properties: {
+            sessionID: input.sessionID,
+            tool: input.tool,
+            callID: input.id,
+            input: changed ? { ...(input.input as object), pipefail: true } : input.input,
+          },
         });
-        // Recorded as the agent wrote it; only what runs is changed, so a piped check can show its real exit code.
-        if (input.tool === "shell" && pipefailEnabled() && !(await isPaused(directory))) {
-          const changed = withPipefail(input.input);
-          if (changed) input.input = { ...(input.input as object), ...changed };
-        }
+        if (changed) input.input = { ...(input.input as object), ...changed };
       }),
       ctx.tool.hook("execute.after", async (input) => {
         const pending = pendingBySession.get(input.sessionID);

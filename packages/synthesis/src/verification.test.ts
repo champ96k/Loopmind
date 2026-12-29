@@ -263,4 +263,32 @@ describe("classifyVerification", () => {
     const fixed = episode([...check("a", "vitest run a", 1), edit("a.ts"), ...check("b", "pnpm test", 0)]);
     expect(classifyVerification(fixed).status).toBe("verified");
   });
+
+  describe("piped checks", () => {
+    const piped = (extra: Record<string, unknown>) =>
+      episode([
+        edit("core.js"),
+        event({ eventId: "c1", eventType: "tool_call", toolName: "shell", arguments: { command: "npm test 2>&1 | tail -15", ...extra } }),
+        event({ eventId: "c2", eventType: "tool_result", toolName: "shell", resultStatus: "success", exitCode: 0 }),
+      ]);
+
+    it("cannot prove a piped check passed when pipefail was not applied", () => {
+      expect(classifyVerification(piped({})).status).toBe("partially_verified");
+    });
+
+    it("counts a piped check as verified when pipefail was applied, because its exit code covers the pipeline", () => {
+      const result = classifyVerification(piped({ pipefail: true }));
+      expect(result.status).toBe("verified");
+      expect(result.pipefail).toBe(true);
+    });
+
+    it("still refuses a check followed by another statement, pipefail or not", () => {
+      const ep = episode([
+        edit("core.js"),
+        event({ eventId: "c1", eventType: "tool_call", toolName: "shell", arguments: { command: "npm test | tail; echo done", pipefail: true } }),
+        event({ eventId: "c2", eventType: "tool_result", toolName: "shell", resultStatus: "success", exitCode: 0 }),
+      ]);
+      expect(classifyVerification(ep).status).toBe("partially_verified");
+    });
+  });
 });

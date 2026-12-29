@@ -36,7 +36,7 @@ export function abstractToProcedure(
   }
 
   // A long command line often ends with the actual check; keep only that part.
-  const provenCheck = analyzeCheckCommand(verification.command).provenByExitZero[0];
+  const provenCheck = analyzeCheckCommand(verification.command, { pipefail: verification.pipefail === true }).provenByExitZero[0];
   const command = verification.command.length > MAX_STEP_CHARS && provenCheck ? provenCheck : verification.command;
 
   const steps = buildSteps(episode.events, command);

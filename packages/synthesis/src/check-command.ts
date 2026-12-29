@@ -72,9 +72,9 @@ export interface CheckCommand {
 /**
  * Exit 0 proves a check only when nothing after it can hide a failure. A
  * later statement (`;`), a pipe, `|| fallback`, `&` or a leading `!` all
- * can; `&&` cannot.
+ * can; `&&` cannot. With `pipefail`, a pipe cannot hide a failure either.
  */
-export function analyzeCheckCommand(command: string): CheckCommand {
+export function analyzeCheckCommand(command: string, options: { pipefail?: boolean } = {}): CheckCommand {
   const segments = splitCommand(command);
   const provenByExitZero: string[] = [];
 
@@ -82,7 +82,8 @@ export function analyzeCheckCommand(command: string): CheckCommand {
     const { text, operator } = segments[i]!;
     const isLast = i === segments.length - 1;
     if (operator === "||" || operator === "&" || (operator === ";" && !isLast)) break;
-    if (operator === "|") continue;
+    // Under `set -o pipefail` a pipeline exits non-zero if any stage failed, so the left side of a pipe is proven too.
+    if (operator === "|" && !options.pipefail) continue;
     if (runsCheck(text) && !text.startsWith("!")) provenByExitZero.push(text);
   }
 

@@ -15,6 +15,12 @@ export interface VerificationEvidence {
   recognizedCommandKind: boolean;
   /** True when the command text plausibly targets a file the episode changed. Never invented. */
   relevanceChecked: boolean;
+  /** True when the command ran with pipefail, so a piped check's exit code covers the whole pipeline. */
+  pipefail?: boolean;
+}
+
+function hasPipefail(event: AgentEvent): boolean {
+  return event.arguments?.pipefail === true;
 }
 
 function extractCommandText(event: AgentEvent): string | undefined {
@@ -56,7 +62,7 @@ export function classifyVerification(episode: TaskEpisode): VerificationEvidence
     if (commandText === undefined && event.eventType !== "verification") continue;
 
     const outcome = findOutcome(episode.events, i, event);
-    const candidate = evidenceFor(commandText, outcome, files, lastEdit !== -1 && i > lastEdit);
+    const candidate = evidenceFor(commandText, outcome, files, lastEdit !== -1 && i > lastEdit, hasPipefail(event));
     if (commandText !== undefined && outcome !== undefined && i > lastEdit) {
       if (outcome.succeeded) failingSinceEdit.delete(commandText);
       else failingSinceEdit.set(commandText, candidate);
@@ -74,12 +80,14 @@ function evidenceFor(
   outcome: { succeeded: boolean; exitCode?: number } | undefined,
   files: string[],
   followsLastEdit: boolean,
+  pipefail = false,
 ): VerificationEvidence {
   const base: VerificationEvidence = {
     status: "unverified",
     recognizedCommandKind: true,
     relevanceChecked: false,
     ...(command !== undefined ? { command } : {}),
+    ...(pipefail ? { pipefail } : {}),
   };
 
   if (outcome === undefined) {
@@ -90,7 +98,7 @@ function evidenceFor(
   }
 
   const withExit = outcome.exitCode !== undefined ? { exitCode: outcome.exitCode } : {};
-  const provenChecks = command !== undefined ? analyzeCheckCommand(command).provenByExitZero : [];
+  const provenChecks = command !== undefined ? analyzeCheckCommand(command, { pipefail }).provenByExitZero : [];
   const relevanceChecked = provenChecks.some((check) => commandTargetsAnyFile(check, files));
 
   return {
