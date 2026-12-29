@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import Link from "@docusaurus/Link";
 import { useInView, useCountUp, useTyped } from "./hooks";
 import s from "./landing.module.css";
+import { BlogPreview, Lifecycle, Maker, RetrievalDemo, Stack, UnderTheHood, VerifyDemo } from "./Tech";
 
 /* ---------- small pieces ---------- */
 
@@ -151,7 +152,7 @@ function Problem() {
       <div ref={ref} className={s.problemGrid}>
         <Reveal className={s.card}>
           <h3 className={s.cardTitle}>Tool calls to finish the same task</h3>
-          <p className={s.cardNote}>Same task pairs, same model. Median across 18 pairs.</p>
+          <p className={s.cardNote}>Same task class, same model, same tasks in every arm.</p>
           <Bar label="No memory" value={11.1} max={12} unit="" tone="bad" start={seen} delay={0} />
           <Bar label="Loopmind notes" value={3.8} max={12} unit="" tone="good" start={seen} delay={250} />
           <Bar label="Hand-written notes" value={3.7} max={12} unit="" tone="muted" start={seen} delay={450} />
@@ -442,16 +443,23 @@ function Cta() {
 
 export default function Landing() {
   return (
-    <div className={s.page}>
+    <div className={`${s.page} landingRoot`}>
       <Hero />
       <Strip />
       <Problem />
       <How />
+      <UnderTheHood />
+      <VerifyDemo />
+      <RetrievalDemo />
+      <Lifecycle />
       <Terminal />
       <Features />
       <Agents />
       <Results />
+      <Stack />
+      <BlogPreview />
       <Faq />
+      <Maker />
       <Cta />
     </div>
   );

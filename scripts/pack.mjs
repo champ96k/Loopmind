@@ -31,7 +31,7 @@ writeFileSync(`${out}/package.json`, JSON.stringify({
   name: "loopmind",
   version: root.version,
   license: "MIT",
-  author: "Tushar Nikam",
+  author: { name: "Tushar Nikam (champ96k)", url: "https://champ96k.com/" },
   description: "Procedural memory for coding agents. Remembers the fixes that passed a check and hands them to the next session. Works with Claude Code, OpenCode, Codex and Cursor.",
   type: "module",
   bin: { loopmind: "dist/index.js", "loopmind-mcp": "dist/mcp-server.js" },

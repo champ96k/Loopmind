@@ -163,9 +163,9 @@
 
 /* faq */
 .faq { display: grid; gap: 0.6rem; margin-top: 1.4rem; max-width: 50rem; }
-.faqItem { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); transition: border-color 0.2s; }
+.faqItem { overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); transition: border-color 0.2s; }
 .faqOpen { border-color: var(--accent); }
-.faqQ { all: unset; box-sizing: border-box; width: 100%; display: flex; justify-content: space-between; gap: 1rem; padding: 1rem 1.2rem; cursor: pointer; font-weight: 600; }
+.faqQ { appearance: none; background: none; border: 0; font: inherit; color: inherit; text-align: left; box-sizing: border-box; width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 1rem 1.2rem; cursor: pointer; font-weight: 600; }
 .plus { color: var(--accent); font-size: 1.3rem; line-height: 1; }
 .faqA { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.35s ease; }
 .faqA > div { overflow: hidden; padding: 0 1.2rem; color: var(--muted); line-height: 1.65; }

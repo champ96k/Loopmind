@@ -56,6 +56,10 @@ sh scripts/smoke.sh         # installs the packed tarball in an empty folder and
 cd release && npm publish --access public
 ```
 
+## Author
+
+Loopmind is built by [Tushar Nikam](https://champ96k.com/) (aka champ96k): [GitHub](https://github.com/champ96k), [X](https://x.com/champ_96k), [LinkedIn](https://www.linkedin.com/in/tushar-nikam-dev/).
+
 ## Documentation
 
 This site lives in `website/`:

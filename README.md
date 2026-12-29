@@ -84,6 +84,15 @@ pnpm test
 
 See `website/docs/contributing.md` for the project layout and how to add an agent.
 
+## Author
+
+Built by **Tushar Nikam** (aka **champ96k**).
+
+- Website: [champ96k.com](https://champ96k.com/)
+- GitHub: [github.com/champ96k](https://github.com/champ96k)
+- X: [@champ_96k](https://x.com/champ_96k)
+- LinkedIn: [tushar-nikam-dev](https://www.linkedin.com/in/tushar-nikam-dev/)
+
 ## License
 
 [MIT](LICENSE)

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#06100f"/><stop offset="1" stop-color="#0b2a27"/></linearGradient>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#14b8a6"/><stop offset="1" stop-color="#0ea5e9"/></linearGradient>
+    <radialGradient id="glow" cx="0.8" cy="0.2" r="0.6"><stop offset="0" stop-color="#2dd4bf" stop-opacity="0.35"/><stop offset="1" stop-color="#2dd4bf" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#bg)"/>
+  <rect width="1200" height="630" fill="url(#glow)"/>
+  <g transform="translate(90 90) scale(2.6)">
+    <rect width="64" height="64" rx="15" fill="url(#g)"/>
+    <path d="M37.81 47.97A17 17 0 1 1 46.9 36.2" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
+    <polygon points="55.4,35.6 42.2,33.4 48.2,45" fill="#fff" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/>
+    <circle cx="32" cy="32" r="4.6" fill="#fff"/>
+  </g>
+  <text x="90" y="355" font-family="Helvetica, Arial, sans-serif" font-size="92" font-weight="700" fill="#e8f1ef" letter-spacing="-2">Loopmind</text>
+  <text x="90" y="425" font-family="Helvetica, Arial, sans-serif" font-size="38" fill="#93a8a4">Procedural memory for coding agents.</text>
+  <text x="90" y="480" font-family="Helvetica, Arial, sans-serif" font-size="30" fill="#2dd4bf">Agents that get better with every run.</text>
+  <rect x="90" y="530" width="470" height="62" rx="12" fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-opacity="0.18"/>
+  <text x="116" y="571" font-family="Menlo, monospace" font-size="28" fill="#e8f1ef"><tspan fill="#2dd4bf">$</tspan> npm install -g loopmind</text>
+  <text x="1110" y="590" text-anchor="end" font-family="Helvetica, Arial, sans-serif" font-size="24" fill="#93a8a4">Claude Code · OpenCode · Codex · Cursor</text>
+</svg>

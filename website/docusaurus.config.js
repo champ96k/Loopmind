@@ -1,6 +1,7 @@
 // @ts-check
 // Loopmind documentation site. Set SITE_URL in the build environment once the site has an address.
 import { themes as prismThemes } from "prism-react-renderer";
+import { icon } from "./src/components/landing/social.js";
 
 const url = process.env.SITE_URL || "https://loopmind.netlify.app";
 
@@ -8,7 +9,7 @@ const url = process.env.SITE_URL || "https://loopmind.netlify.app";
 const config = {
   title: "Loopmind",
   tagline: "Every run makes your coding agents better.",
-  favicon: "img/logo.svg",
+  favicon: "img/favicon.svg",
   url,
   baseUrl: "/",
   onBrokenLinks: "throw",
@@ -20,7 +21,16 @@ const config = {
       /** @type {import('@docusaurus/preset-classic').Options} */
       ({
         docs: { routeBasePath: "docs", sidebarPath: "./sidebars.js" },
-        blog: false,
+        blog: {
+          routeBasePath: "blog",
+          blogTitle: "Loopmind blog",
+          blogDescription: "Notes on procedural memory for coding agents: what we built, what we measured, and what did not work.",
+          blogSidebarTitle: "All posts",
+          blogSidebarCount: "ALL",
+          showReadingTime: true,
+          authorsMapPath: "authors.yml",
+          onUntruncatedBlogPosts: "ignore",
+        },
         theme: { customCss: "./src/css/custom.css" },
       }),
     ],
@@ -29,23 +39,32 @@ const config = {
     /** @type {import('@docusaurus/preset-classic').ThemeConfig} */
     ({
       colorMode: { defaultMode: "dark", respectPrefersColorScheme: false },
+      image: "img/social-card.png",
       navbar: {
         title: "Loopmind",
-        logo: { alt: "Loopmind", src: "img/logo.svg" },
+        hideOnScroll: false,
+        logo: { alt: "Loopmind logo", src: "img/logo.svg" },
         items: [
           { type: "docSidebar", sidebarId: "docs", position: "left", label: "Docs" },
+          { to: "/blog", label: "Blog", position: "left" },
           { to: "/docs/agents/overview", label: "Agents", position: "left" },
           { to: "/docs/results", label: "Results", position: "left" },
-          { href: "https://www.npmjs.com/package/loopmind", label: "npm", position: "right" },
+          { type: "html", position: "right", value: `<a class="nav-social" href="https://github.com/champ96k" target="_blank" rel="noopener noreferrer" aria-label="GitHub">${icon("github")}</a>` },
+          { type: "html", position: "right", value: `<a class="nav-social" href="https://x.com/champ_96k" target="_blank" rel="noopener noreferrer" aria-label="X">${icon("x", 16)}</a>` },
+          { type: "html", position: "right", value: `<a class="nav-social" href="https://www.linkedin.com/in/tushar-nikam-dev/" target="_blank" rel="noopener noreferrer" aria-label="LinkedIn">${icon("linkedin", 17)}</a>` },
+          { to: "/docs/quick-start", label: "Get started", position: "right", className: "nav-cta" },
         ],
       },
       footer: {
-        style: "light",
+        style: "dark",
+        logo: { alt: "Loopmind", src: "img/logo.svg", href: "/", width: 40, height: 40 },
         links: [
-          { title: "Docs", items: [{ label: "Introduction", to: "/docs/intro" }, { label: "Installation", to: "/docs/installation" }, { label: "Command reference", to: "/docs/reference/cli" }] },
-          { title: "More", items: [{ label: "npm package", href: "https://www.npmjs.com/package/loopmind" }, { label: "Troubleshooting", to: "/docs/troubleshooting" }] },
+          { title: "Product", items: [{ label: "Introduction", to: "/docs/intro" }, { label: "Installation", to: "/docs/installation" }, { label: "How it works", to: "/docs/how-it-works" }, { label: "Results", to: "/docs/results" }] },
+          { title: "Learn", items: [{ label: "Blog", to: "/blog" }, { label: "Command reference", to: "/docs/reference/cli" }, { label: "Troubleshooting", to: "/docs/troubleshooting" }, { label: "FAQ", to: "/docs/faq" }] },
+          { title: "Built by Tushar Nikam (champ96k)", items: [{ label: "champ96k.com", href: "https://champ96k.com/" }, { label: "GitHub", href: "https://github.com/champ96k" }, { label: "X (@champ_96k)", href: "https://x.com/champ_96k" }, { label: "LinkedIn", href: "https://www.linkedin.com/in/tushar-nikam-dev/" }] },
+          { title: "Package", items: [{ label: "npm: loopmind", href: "https://www.npmjs.com/package/loopmind" }] },
         ],
-        copyright: `Copyright © ${new Date().getFullYear()} Loopmind. Released under the MIT license.`,
+        copyright: `Built by <a href="https://champ96k.com/" target="_blank" rel="noopener noreferrer">Tushar Nikam aka champ96k</a>. Released under the MIT license. © ${new Date().getFullYear()} Loopmind.`,
       },
       prism: { theme: prismThemes.github, darkTheme: prismThemes.dracula, additionalLanguages: ["bash", "yaml", "json", "toml"] },
     }),
