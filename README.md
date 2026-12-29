@@ -2,13 +2,40 @@
 
 Procedural memory for coding agents. Loopmind watches an agent session, synthesizes verified task procedures from the trace, and lets you (or the agent, via MCP) recall them on repeat tasks instead of re-exploring from scratch.
 
-This repo is a pnpm monorepo. Phase 0 (capture) and Phase 1 (synthesis + manual recall) are built; see `PROGRESS.md` for what is done, pending, and why. Capture against a live OpenCode session and the full synthesis pipeline are now proven working end-to-end on real data — **but whether recalling a procedure actually helps on a repeat task is still unproven and needs real daily usage to find out.**
+## What it does, in one paragraph
+
+Loopmind watches your coding agent work, keeps the tasks that ended with a passing check, and gives the next session the short note it needs (where the code is, which command verified it) so it skips the search. The biggest measured saving comes from `loopmind notes`, which writes those notes into `AGENTS.md` / `CLAUDE.md` where the agent reads them first. In a controlled run on a real task class this cut median context by 44% with the pass rate unchanged (see `PROGRESS.md` for every number, including the runs that did not help). Everything stays on your machine.
+
+## Quick start
+
+```
+loopmind init              # once per project
+loopmind install           # connects every agent it finds: OpenCode, Claude Code, Codex, Cursor
+# ... work as normal for a few days ...
+loopmind synthesize        # turn finished tasks into memories
+loopmind notes             # write them into AGENTS.md (use --file CLAUDE.md for Claude Code)
+loopmind report --days 7   # what it saved, and what it did not
+loopmind doctor            # checks that everything is healthy
+```
+
+Useful extras: `loopmind recall "<task>"` shows what would be recalled and why; `loopmind procedure pin|reject|history <id>`; `loopmind semantic on` turns on rewording-tolerant matching (downloads a ~25 MB model once); `loopmind backup` / `restore` / `recover`; `loopmind pause` stops all capture.
+
+## Supported agents
+
+| Agent | Connects through | Captured | Memory delivered | Token counts |
+| --- | --- | --- | --- | --- |
+| OpenCode 2 | plugin | prompts, tools, results | prompt or mid-run | yes |
+| Claude Code | hooks in `.claude/settings.local.json` | prompts, tools, results | mid-run context | yes (from transcript) |
+| Codex | hooks in `.codex/hooks.json` (review them in `/hooks`) | prompts, tools, results | mid-run context | yes, if Codex reports them per request |
+| Cursor | hooks in `.cursor/hooks.json` | prompts, tools, results | after a tool result | no |
+
+All four write the same trace format, so a fix learned in one agent is recalled in another. The Codex and Cursor payload formats follow their public docs and are tested against sample payloads, not yet against live sessions: treat them as new.
 
 ## Prerequisites
 
 - Node >= 22.5 (uses `node:sqlite`, which needs a recent Node)
 - pnpm (`packageManager` pins `pnpm@12.31.0`)
-- [OpenCode](https://opencode.ai) **2.x** installed — it's the only supported agent adapter right now, and the plugin is built against OpenCode 2's `@opencode/plugin` API, not OpenCode 1's `@opencode-ai/plugin`. Run `opencode --version`; if you're on 1.x, run `opencode upgrade --major` first.
+- At least one supported agent (see the table above). For OpenCode it must be **2.x**: the plugin uses OpenCode 2's `@opencode/plugin` API. Run `opencode --version`; if you're on 1.x, run `opencode upgrade --major` first.
 
 ## Build
 
