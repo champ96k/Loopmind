@@ -16,6 +16,14 @@ Needs Node 22.5 or newer. Then, in each project you want Loopmind to learn from,
 
 Not on npm yet? Build from a checkout: see "Install the CLI globally" below.
 
+## Agent notes and MCP
+
+- **Claude Code:** `loopmind install` is enough. Memories also go into `CLAUDE.md` with `loopmind notes --file CLAUDE.md`.
+- **OpenCode:** `loopmind install` adds the plugin to `opencode.jsonc` (a copy of your original is kept as `opencode.jsonc.loopmind-backup`). If your project has no OpenCode config yet, run `loopmind install opencode`.
+- **Codex:** `loopmind install codex` writes `.codex/hooks.json`. Codex skips new hooks until you review them: open `/hooks` in Codex and trust Loopmind's.
+- **Cursor:** `loopmind install cursor` writes `.cursor/hooks.json`.
+- **Manual recall over MCP (any agent that supports it):** the package includes `loopmind-mcp`, a stdio server with one tool, `loopmind_recall`. It reads the project it is started in. Register it with, for example, `claude mcp add loopmind -- loopmind-mcp`, or in Cursor's `.cursor/mcp.json`: `{"mcpServers": {"loopmind": {"command": "loopmind-mcp"}}}`, or in Codex's `config.toml`: `[mcp_servers.loopmind]` with `command = "loopmind-mcp"`. This is optional: the hooks already hand memories to the agent automatically.
+
 ## Quick start
 
 ```

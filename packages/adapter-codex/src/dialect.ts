@@ -12,6 +12,8 @@ const num = (...values: unknown[]) => values.find((v): v is number => typeof v =
 
 /** Token counts of one model request. Field names are not documented, so the common spellings are all accepted. */
 export function usageOf(payload: Record<string, unknown>): TokenUsage | undefined {
+  // Every attempt reports, retries included; only a completed one is a request the session paid for.
+  if (typeof payload.status === "string" && payload.status !== "completed") return undefined;
   const u = payload.token_usage;
   if (typeof u !== "object" || u === null) return undefined;
   const r = u as Record<string, unknown>;

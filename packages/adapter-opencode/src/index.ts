@@ -1,7 +1,7 @@
 // OpenCode provider adapter.
 import { randomUUID } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { copyFile, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AdapterCapabilities, AdapterHealth, AgentAdapter } from "@loopmind/adapter-sdk";
@@ -27,17 +27,56 @@ interface OpencodeConfig {
   [key: string]: unknown;
 }
 
+const CONFIG_NAMES = ["opencode.jsonc", "opencode.json"];
+
+/** The project's OpenCode config file: an existing one, or the name a new one gets. */
 function configPath(repoRoot: string): string {
-  return join(repoRoot, "opencode.jsonc");
+  return join(repoRoot, CONFIG_NAMES.find((name) => existsSync(join(repoRoot, name))) ?? CONFIG_NAMES[0]!);
 }
 
-async function readConfig(repoRoot: string): Promise<OpencodeConfig | null> {
-  try {
-    const raw = await readFile(configPath(repoRoot), "utf8");
-    return JSON.parse(raw) as OpencodeConfig;
-  } catch {
-    return null;
+/** Parses JSON with comments and trailing commas, which OpenCode's config allows. */
+export function parseJsonc(text: string): unknown {
+  let out = "";
+  let inString = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if (inString) {
+      out += c;
+      if (c === "\\") out += text[++i] ?? "";
+      else if (c === '"') inString = false;
+    } else if (c === '"') {
+      inString = true;
+      out += c;
+    } else if (c === "/" && text[i + 1] === "/") {
+      while (i < text.length && text[i] !== "\n") i++;
+      out += "\n";
+    } else if (c === "/" && text[i + 1] === "*") {
+      i += 2;
+      while (i < text.length && !(text[i] === "*" && text[i + 1] === "/")) i++;
+      i++;
+    } else out += c;
   }
+  return JSON.parse(out.replace(/,(\s*[}\]])/g, "$1"));
+}
+
+/** The parsed config, `null` when there is no file. Throws when there is a file that cannot be read, so it is never overwritten. */
+async function readConfig(repoRoot: string): Promise<OpencodeConfig | null> {
+  const path = configPath(repoRoot);
+  if (!existsSync(path)) return null;
+  const raw = await readFile(path, "utf8");
+  if (raw.trim() === "") return {};
+  try {
+    return parseJsonc(raw) as OpencodeConfig;
+  } catch {
+    throw new Error(`${path} could not be read as JSON, so Loopmind left it alone. Add "${PACKAGE_ROOT}" to its "plugins" list yourself.`);
+  }
+}
+
+/** Writes the config, keeping a copy of the original the first time so comments the user wrote are never lost. */
+async function writeConfig(repoRoot: string, config: OpencodeConfig): Promise<void> {
+  const path = configPath(repoRoot);
+  if (existsSync(path) && !existsSync(`${path}.loopmind-backup`)) await copyFile(path, `${path}.loopmind-backup`);
+  await writeFile(path, JSON.stringify(config, null, 2) + "\n");
 }
 
 function hasPluginEntry(plugins: OpencodeConfig["plugins"]): boolean {
@@ -49,8 +88,8 @@ export class OpencodeAdapter implements AgentAdapter {
   readonly id = "opencode";
 
   async detect(): Promise<boolean> {
-    const config = await readConfig(process.cwd());
-    return config !== null;
+    const root = process.cwd();
+    return CONFIG_NAMES.some((name) => existsSync(join(root, name))) || existsSync(join(root, ".opencode"));
   }
 
   async install(): Promise<void> {
@@ -61,7 +100,7 @@ export class OpencodeAdapter implements AgentAdapter {
       plugins.push(PACKAGE_ROOT);
     }
     config.plugins = plugins;
-    await writeFile(configPath(root), JSON.stringify(config, null, 2));
+    await writeConfig(root, config);
   }
 
   async uninstall(): Promise<void> {
@@ -69,7 +108,7 @@ export class OpencodeAdapter implements AgentAdapter {
     const config = await readConfig(root);
     if (!config?.plugins) return;
     config.plugins = config.plugins.filter((entry) => entry !== PACKAGE_ROOT);
-    await writeFile(configPath(root), JSON.stringify(config, null, 2));
+    await writeConfig(root, config);
   }
 
   getCapabilities(): AdapterCapabilities {
@@ -187,10 +226,15 @@ export class OpencodeAdapter implements AgentAdapter {
   }
 
   async validateInstallation(): Promise<AdapterHealth> {
-    const config = await readConfig(process.cwd());
+    let config: OpencodeConfig | null;
+    try {
+      config = await readConfig(process.cwd());
+    } catch (error) {
+      return { installed: false, compatible: true, warnings: [(error as Error).message] };
+    }
     const warnings: string[] = [];
     if (!config) {
-      warnings.push("opencode.jsonc not found in project root");
+      warnings.push("opencode.jsonc not found in project root (run `loopmind install opencode` to create it)");
     }
     const installed = config !== null && hasPluginEntry(config.plugins);
     if (config !== null && !installed) {

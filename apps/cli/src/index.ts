@@ -64,7 +64,7 @@ async function cmdInit(root: string): Promise<void> {
   console.log(`${out.accent("→")} Run ${out.accent("loopmind install")} to connect a supported coding agent.`);
 }
 
-async function cmdInstall(root: string): Promise<void> {
+async function cmdInstall(root: string, ...rest: string[]): Promise<void> {
   const state = await readState(root);
   if (!state.initialized) {
     console.error(`${err.bad("✗")} Loopmind is not initialized. Run ${err.accent("loopmind init")} first.`);
@@ -72,14 +72,30 @@ async function cmdInstall(root: string): Promise<void> {
     return;
   }
 
+  // `loopmind install claude-code` connects that agent even where it has left no trace in the project yet.
+  const wanted = rest[0];
+  const adapters = getAdapters();
+  if (wanted && !adapters.some((a) => a.id === wanted)) {
+    console.error(`${err.bad("✗")} Unknown agent "${wanted}". Choose one of: ${adapters.map((a) => a.id).join(", ")}.`);
+    process.exitCode = 1;
+    return;
+  }
   let installedAny = false;
-  for (const adapter of getAdapters()) {
-    const detected = await adapter.detect();
+  for (const adapter of adapters) {
+    if (wanted && adapter.id !== wanted) continue;
+    const detected = wanted ? true : await adapter.detect();
     if (!detected) {
       console.log(`${out.bad("✗")} ${adapter.id} ${out.dim("not detected, skipping")}`);
       continue;
     }
-    await adapter.install();
+    try {
+      await adapter.install();
+    } catch (error) {
+      console.log(`${out.bad("✗")} ${adapter.id} ${out.bad("not connected")}`);
+      console.log(`  ${out.warn((error as Error).message)}`);
+      process.exitCode = 1;
+      continue;
+    }
     const health = await adapter.validateInstallation();
     const ok = health.installed && health.compatible;
     console.log(`${ok ? out.good("✓") : out.bad("✗")} ${adapter.id} ${ok ? out.good("connected") : out.bad("not connected")}`);
@@ -91,6 +107,7 @@ async function cmdInstall(root: string): Promise<void> {
 
   if (!installedAny) {
     console.log(out.dim("No supported agents detected in this project."));
+    console.log(out.dim(`Connect one by name: loopmind install ${adapters.map((a) => a.id).join(" | ")}`));
   }
 }
 
@@ -589,7 +606,7 @@ interface Command extends CommandHelp {
 
 const COMMANDS: Command[] = [
   { name: "init", group: "Setup", description: "Set up Loopmind in this project", run: cmdInit },
-  { name: "install", group: "Setup", description: "Connect Loopmind to your coding agent", run: cmdInstall },
+  { name: "install", args: "[agent]", group: "Setup", description: "Connect Loopmind to your coding agent", run: cmdInstall },
   { name: "uninstall", group: "Setup", description: "Disconnect Loopmind from your coding agent", run: cmdUninstall },
   { name: "doctor", group: "Setup", description: "Check for setup problems", run: cmdDoctor },
   { name: "pause", group: "Capture", description: "Stop recording agent activity", run: cmdPause },
