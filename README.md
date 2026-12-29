@@ -4,13 +4,25 @@
 
 Works with **Claude Code**, **OpenCode**, **Codex** and **Cursor**. Everything stays on your machine.
 
-[Website and docs](https://loopmind-io.netlify.app) · [Quick start](https://loopmind-io.netlify.app/docs/quick-start) · [Blog](https://loopmind-io.netlify.app/blog) · [GitHub](https://github.com/champ96k/Loopmind) · [npm](https://www.npmjs.com/package/loopmind)
+[![npm](https://img.shields.io/npm/v/loopmind)](https://www.npmjs.com/package/loopmind) [![license](https://img.shields.io/npm/l/loopmind)](LICENSE) [![node](https://img.shields.io/node/v/loopmind)](https://nodejs.org)
 
 ```bash
 npm install -g loopmind
 cd your-project
 loopmind setup
 ```
+
+## Links
+
+| | |
+| --- | --- |
+| Documentation | [https://loopmind-io.netlify.app](https://loopmind-io.netlify.app) |
+| Quick start | [https://loopmind-io.netlify.app/docs/quick-start](https://loopmind-io.netlify.app/docs/quick-start) |
+| Supported agents | [https://loopmind-io.netlify.app/docs/agents/overview](https://loopmind-io.netlify.app/docs/agents/overview) |
+| Dashboard guide | [https://loopmind-io.netlify.app/docs/guides/dashboard](https://loopmind-io.netlify.app/docs/guides/dashboard) |
+| Results and method | [https://loopmind-io.netlify.app/docs/results](https://loopmind-io.netlify.app/docs/results) |
+| Blog | [https://loopmind-io.netlify.app/blog](https://loopmind-io.netlify.app/blog) |
+| Source and issues | [github.com/champ96k/Loopmind](https://github.com/champ96k/Loopmind) |
 
 ## Why
 
@@ -73,9 +85,7 @@ No account, no server, no telemetry. Traces and memories live in `.loopmind/` in
 
 ## Documentation
 
-Full documentation is at **[https://loopmind-io.netlify.app](https://loopmind-io.netlify.app)**: [installation](https://loopmind-io.netlify.app/docs/installation), [each agent](https://loopmind-io.netlify.app/docs/agents/overview), [dashboard](https://loopmind-io.netlify.app/docs/guides/dashboard), [results](https://loopmind-io.netlify.app/docs/results) and [troubleshooting](https://loopmind-io.netlify.app/docs/troubleshooting). The source is in [`website/docs`](website/docs); build it with `cd website && pnpm install --ignore-workspace && pnpm run build`.
-
-Issues and questions: [github.com/champ96k/Loopmind/issues](https://github.com/champ96k/Loopmind/issues).
+Full docs: **[https://loopmind-io.netlify.app](https://loopmind-io.netlify.app)**. The source is in [`website/docs`](website/docs); build it with `cd website && pnpm install --ignore-workspace && pnpm run build`.
 
 ## Contributing
 
