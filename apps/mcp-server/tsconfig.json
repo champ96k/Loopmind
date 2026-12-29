@@ -11,9 +11,6 @@
     },
     {
       "path": "../../packages/procedure-store"
-    },
-    {
-      "path": "../../packages/retrieval"
     }
   ]
 }

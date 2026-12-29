@@ -94,11 +94,18 @@ describe("recallProcedure", () => {
 });
 
 describe("renderProcedureNote", () => {
-  it("names the check and changed files with paths relative to the repo", () => {
+  it("orders the recipe search, read, edit, run, verify with paths relative to the repo", () => {
     const note = renderProcedureNote(
-      makeProcedure({ steps: ["Run `cd /x && grep -rn a /x/src`.", "Run `pnpm test`."], filesTouched: ["/x/src/auth.ts"] }),
+      makeProcedure({
+        steps: ["Run `cd /x && grep -rn a /x/src`.", "Run `pnpm build`.", "Run `pnpm test`."],
+        filesTouched: ["/x/src/auth.ts"],
+        filesRead: ["/x/src/model.ts", "/x/src/auth.ts"],
+        changes: [{ file: "/x/src/auth.ts", from: "['a']", to: "['a', 'b']" }],
+      }),
     );
-    expect(note).toContain("Check that passed: `pnpm test`\nFiles changed: src/auth.ts\nOther commands run: `grep -rn a src`\n");
+    expect(note).toContain(
+      "Search: `grep -rn a src`\nFix pattern: src/auth.ts `['a']` -> `['a', 'b']`\nEdit: src/auth.ts\nRead together: src/model.ts\nRun: `pnpm build`\nVerify: `pnpm test`\n",
+    );
   });
 
   it("stays within its size limit without cutting a command or path in half", () => {
@@ -106,10 +113,21 @@ describe("renderProcedureNote", () => {
     const note = renderProcedureNote(
       makeProcedure({ intent: "word ".repeat(500), filesTouched: files, steps: [`Run \`${"y".repeat(190)}\`.`] }),
     );
-    expect(note.length).toBeLessThanOrEqual(600);
-    const shown = note.match(/Files changed: (.*)/)?.[1]?.split(", ") ?? [];
+    expect(note.length).toBeLessThanOrEqual(480);
+    expect(note).toContain("Verify: `pnpm test`");
+    const shown = note.match(/Edit: (.*)/)?.[1]?.split(", ") ?? [];
     expect(shown.length).toBeGreaterThan(3);
     expect(shown.every((file) => files.includes(`/x/${file}`))).toBe(true);
     expect(note).not.toContain("yyy");
+  });
+});
+
+describe("recall by touched file names", () => {
+  it("matches a paraphrased task that names a file the stored task edited", async () => {
+    const store = await ProcedureStore.open(":memory:");
+    store.insert(makeProcedure({ intent: "stop dropping note", filesTouched: ["/x/lib/calculator_local_datasource.dart"] }));
+    const found = recallProcedure(store, { query: "calculator local datasource dart drops note", projectId: "proj", repoRoot: "/x" });
+    expect(found?.id).toBe("p1");
+    store.close();
   });
 });

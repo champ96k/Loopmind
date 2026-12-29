@@ -59,6 +59,10 @@ export interface Procedure {
   parameters: string[];
   steps: string[];
   filesTouched: string[];
+  /** Files the episode only read (never edited) that the change depended on. Absent on older procedures. */
+  filesRead?: string[];
+  /** Small literal replacements the verified run made, so the same fix can be applied by analogy. Absent on older procedures. */
+  changes?: Array<{ file: string; from: string; to: string }>;
   dependenciesTouched: string[];
   verification: ProcedureVerification;
   preconditions: ProcedurePrecondition[];
@@ -140,6 +144,12 @@ function stem(word: string): string {
   return base.replace(/([b-df-hj-km-np-rtv-z])\1$/, "$1").replace(/e$/, "");
 }
 
+/** File names say what a task touched, so they count as part of a stored task's identity. */
+function procedureTokens(procedure: Procedure): Set<string> {
+  const names = procedure.filesTouched.map((file) => file.split("/").at(-1) ?? file).join(" ");
+  return intentTokens(`${procedure.intent} ${names}`);
+}
+
 /** The words that identify a task: lowercased, without stopwords, stemmed. */
 export function intentTokens(text: string): Set<string> {
   const words = text.toLowerCase().match(/[a-z0-9]+/g) ?? [];
@@ -169,7 +179,7 @@ export function recallProcedure(store: RecallableStore, request: RecallQuery): P
   const active = store
     .listByProject(request.projectId, request.repoRoot)
     .filter((p) => p.lifecycleState !== "superseded" && p.lifecycleState !== "rejected")
-    .map((procedure) => ({ procedure, tokens: intentTokens(procedure.intent) }));
+    .map((procedure) => ({ procedure, tokens: procedureTokens(procedure) }));
   const weight = (token: string) => {
     const containing = active.filter((candidate) => candidate.tokens.has(token)).length;
     return 1 + Math.log((active.length + 1) / (containing + 1));
@@ -190,23 +200,25 @@ export function recallProcedure(store: RecallableStore, request: RecallQuery): P
   return best?.procedure;
 }
 
-// About 150 tokens. The note stays in the conversation and is re-sent with every later request.
-const MAX_NOTE_CHARS = 600;
-const MAX_NOTE_INTENT_CHARS = 120;
+// About 120 tokens. The note stays in the conversation and is re-sent with every later request,
+// so it carries only what lets the agent skip a search or read cycle.
+const MAX_NOTE_CHARS = 480;
+const MAX_NOTE_INTENT_CHARS = 100;
+const SEARCH_COMMAND = /^(?:cd [^&]+&& )?(?:git grep|grep|egrep|rg|ag|find|fd)\s/;
 
 /**
- * Renders a procedure as a short note for the agent: which files the last
- * run changed and which command proved it. Parts that do not fit are left
- * out whole, because half a command or path is worse than none.
+ * Renders a procedure as a short recipe for the agent, in the order the
+ * work happens: search, read, edit, run, verify. Parts that do not fit are
+ * left out whole, because half a command or path is worse than none.
  */
 export function renderProcedureNote(procedure: Procedure): string {
   const root = procedure.scope.repoRoot;
   const shorten = (text: string) => text.replaceAll(`cd ${root} && `, "").replaceAll(`${root}/`, "");
   const intent = procedure.intent.replace(/\s+/g, " ");
   const title = intent.length > MAX_NOTE_INTENT_CHARS ? `${intent.slice(0, MAX_NOTE_INTENT_CHARS)}…` : intent;
-  const footer = "This is background from an earlier session and may be outdated. Confirm it fits this task before using it.";
+  const footer = "Earlier-session recipe; confirm it fits before using.";
 
-  const lines = [`Loopmind memory of a similar task that passed its check: "${title}"`];
+  const lines = [`Loopmind: similar task passed before: "${title}"`];
   let room = MAX_NOTE_CHARS - lines[0]!.length - footer.length - 2;
   const addLine = (label: string, items: string[]) => {
     let line = "";
@@ -220,9 +232,24 @@ export function renderProcedureNote(procedure: Procedure): string {
   };
 
   const check = shorten(procedure.verification.command);
-  const commands = procedure.steps.map((step) => shorten(step.replace(/^Run `([\s\S]*)`\.$/, "$1")));
-  addLine("Check that passed", [`\`${check}\``]);
-  addLine("Files changed", procedure.filesTouched.map(shorten));
-  addLine("Other commands run", commands.filter((command) => command !== check).map((command) => `\`${command}\``));
-  return [...lines, footer].join("\n");
+  const commands = procedure.steps
+    .map((step) => shorten(step.replace(/^Run `([\s\S]*)`\.$/, "$1")))
+    .filter((command) => command !== check);
+  const searches = commands.filter((command) => SEARCH_COMMAND.test(command));
+  const others = commands.filter((command) => !SEARCH_COMMAND.test(command));
+  const edited = procedure.filesTouched.map(shorten);
+  const read = (procedure.filesRead ?? []).map(shorten).filter((file) => !edited.includes(file));
+
+  // The check always fits, so its room is set aside before the optional lines.
+  const verifyLine = `Verify: \`${check}\``;
+  room -= verifyLine.length + 1;
+  addLine("Search", searches.slice(0, 2).map((command) => `\`${command}\``));
+  addLine(
+    "Fix pattern",
+    (procedure.changes ?? []).slice(0, 2).map((c) => `${shorten(c.file)} \`${c.from}\` -> \`${c.to}\``),
+  );
+  addLine("Edit", edited);
+  addLine("Read together", read.slice(0, 5));
+  addLine("Run", others.map((command) => `\`${command}\``));
+  return [...lines, verifyLine, footer].join("\n");
 }

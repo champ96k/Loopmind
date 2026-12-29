@@ -16,6 +16,8 @@ interface ProcedureRow {
   parameters_json: string;
   steps_json: string;
   files_touched_json: string;
+  files_read_json: string;
+  changes_json: string;
   dependencies_touched_json: string;
   verification_json: string;
   preconditions_json: string;
@@ -37,6 +39,8 @@ function rowToProcedure(row: ProcedureRow): Procedure {
     parameters: JSON.parse(row.parameters_json) as string[],
     steps: JSON.parse(row.steps_json) as string[],
     filesTouched: JSON.parse(row.files_touched_json) as string[],
+    filesRead: JSON.parse(row.files_read_json) as string[],
+    changes: JSON.parse(row.changes_json) as NonNullable<Procedure["changes"]>,
     dependenciesTouched: JSON.parse(row.dependencies_touched_json) as string[],
     verification: JSON.parse(row.verification_json) as Procedure["verification"],
     preconditions: JSON.parse(row.preconditions_json) as Procedure["preconditions"],
@@ -108,10 +112,10 @@ export class ProcedureStore {
       .prepare(
         `INSERT INTO procedures (
           id, intent, intent_hash, project_id, repo_root,
-          parameters_json, steps_json, files_touched_json, dependencies_touched_json,
+          parameters_json, steps_json, files_touched_json, files_read_json, changes_json, dependencies_touched_json,
           verification_json, preconditions_json, source_trace_refs_json, trust_json,
           lifecycle_state, version, supersedes, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         procedure.id,
@@ -122,6 +126,8 @@ export class ProcedureStore {
         JSON.stringify(procedure.parameters),
         JSON.stringify(procedure.steps),
         JSON.stringify(procedure.filesTouched),
+        JSON.stringify(procedure.filesRead ?? []),
+        JSON.stringify(procedure.changes ?? []),
         JSON.stringify(procedure.dependenciesTouched),
         JSON.stringify(procedure.verification),
         JSON.stringify(procedure.preconditions),

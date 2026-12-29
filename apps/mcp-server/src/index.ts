@@ -25,12 +25,12 @@ async function main(): Promise<void> {
         "scoped to this project. Returns no result if nothing clears the relevance threshold.",
       inputSchema: {
         query: z.string().describe("Natural-language description of the task you are about to attempt."),
-        projectId: z.string().describe("Identifier for the current project, matching the one used during capture."),
-        repoRoot: z.string().describe("Absolute path to the repository root."),
+        projectId: z.string().optional().describe("Defaults to the current directory; omit it."),
+        repoRoot: z.string().optional().describe("Defaults to the current directory; omit it."),
       },
     },
     async ({ query, projectId, repoRoot }) => {
-      const procedure = recallProcedure(store, { query, projectId, repoRoot });
+      const procedure = recallProcedure(store, { query, projectId: projectId ?? root, repoRoot: repoRoot ?? root });
       if (!procedure) {
         return { content: [{ type: "text", text: "No matching procedure found." }] };
       }

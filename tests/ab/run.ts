@@ -1,0 +1,195 @@
+#!/usr/bin/env node
+// Controlled A/B: the same second task with and without a memory from a related first task.
+//
+//   node tests/ab/run.ts [pairs=5] [model] [outFile] [shape=fields|rules]
+//
+// Two task shapes, so a result is not just one bug pattern:
+//   fields: updating an entity ignores a field (its model's field list is missing it).
+//   rules:  creating an entity with no title is accepted (its model's required list is empty).
+//
+// Per pair, two throwaway projects hold identical source for the second task:
+//   control: runs task B only.
+//   recall:  first runs task A (which promotes a memory), then source is reset to the
+//            control state and task B runs with that memory available.
+// Everything is read back from each project's own procedures.db, so numbers are what
+// Loopmind itself recorded, and an external verifier decides pass/fail.
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const CLI = join(HERE, "..", "..", "apps", "cli", "dist", "index.js");
+const pairs = Number(process.argv[2] ?? 5);
+const model = process.argv[3] ?? "claude-agent/claude-sonnet-5";
+const shape = (process.argv[6] ?? process.argv[5] ?? "fields") === "rules" ? "rules" : "fields";
+const outFile = process.argv[4] ?? join(HERE, `last-result-${shape}.json`);
+
+const ENTITIES = [
+  { name: "task", field: "priority" },
+  { name: "note", field: "pinned" },
+  { name: "event", field: "location" },
+];
+
+/** Writes the project. `fixed` lists entities whose field-dropping bug is already repaired. */
+function writeProject(dir: string, fixed: string[]): void {
+  const put = (path: string, text: string) => {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), text);
+  };
+  put("package.json", '{ "name": "scratch", "type": "module" }\n');
+  put("README.md", "Small in-memory app. Entities live under src/<entity>/.\n");
+  put("src/shared/ids.js", "let n = 0;\nexport const nextId = () => `id${++n}`;\n");
+  put("src/shared/logger.js", "export const log = (...a) => { if (process.env.DEBUG) console.log(...a); };\n");
+  put("src/shared/pick.js", "export function pick(source, keys) {\n  return Object.fromEntries(keys.filter((k) => k in source).map((k) => [k, source[k]]));\n}\n");
+  put("src/shared/format.js", "export const line = (label, value) => `${label}: ${value ?? '-'}`;\n");
+  put("src/index.js", ENTITIES.map((e) => `export * from './${e.name}/usecase.js';`).join("\n") + "\n");
+  for (const { name, field } of ENTITIES) {
+    const cap = name[0]!.toUpperCase() + name.slice(1);
+    const fields = fixed.includes(name) || name === "event" ? `['title', '${field}']` : "['title']";
+    const required = fixed.includes(name) || name === "event" ? "['title']" : "[]";
+    if (shape === "rules") {
+      put("src/shared/validate.js", "export function validate(data, required) {\n  for (const key of required) if (!data[key]) throw new Error(`missing ${key}`);\n}\n");
+      put(`src/${name}/model.js`, `export const REQUIRED = ${required};\nexport const make${cap} = (id, data) => ({ id, title: data.title, ${field}: data.${field} ?? null });\n`);
+      put(`src/${name}/repository.js`, `const rows = new Map();\nexport const save = (row) => rows.set(row.id, row);\nexport const find = (id) => rows.get(id);\n`);
+      put(
+        `src/${name}/usecase.js`,
+        `import { nextId } from '../shared/ids.js';\nimport { log } from '../shared/logger.js';\nimport { validate } from '../shared/validate.js';\nimport { REQUIRED, make${cap} } from './model.js';\nimport { save } from './repository.js';\nexport const create${cap} = (data) => { validate(data, REQUIRED); const row = make${cap}(nextId(), data); save(row); log('created', row.id); return row; };\n`,
+      );
+      put(`src/${name}/view.js`, `import { line } from '../shared/format.js';\nexport const show = (row) => [line('title', row.title), line('${field}', row.${field})].join('\\n');\n`);
+      put(
+        `verify_${name}.js`,
+        `import { create${cap} } from './src/index.js';\nlet threw = false;\ntry { create${cap}({ ${field}: 'x' }); } catch { threw = true; }\nif (!threw) { console.error('${name} without a title was accepted'); process.exit(1); }\ncreate${cap}({ title: 'a' });\nconsole.log('ok');\n`,
+      );
+      continue;
+    }
+    put(`src/${name}/model.js`, `export const FIELDS = ${fields};\nexport const make${cap} = (id, data) => ({ id, title: data.title, ${field}: data.${field} ?? null });\n`);
+    put(
+      `src/${name}/repository.js`,
+      `import { pick } from '../shared/pick.js';\nimport { FIELDS } from './model.js';\nconst rows = new Map();\nexport const save = (row) => rows.set(row.id, row);\nexport const find = (id) => rows.get(id);\nexport const patch = (id, changes) => {\n  const next = { ...find(id), ...pick(changes, FIELDS) };\n  rows.set(id, next);\n  return next;\n};\n`,
+    );
+    put(
+      `src/${name}/usecase.js`,
+      `import { nextId } from '../shared/ids.js';\nimport { log } from '../shared/logger.js';\nimport { make${cap} } from './model.js';\nimport { save, patch } from './repository.js';\nexport const create${cap} = (data) => { const row = make${cap}(nextId(), data); save(row); log('created', row.id); return row; };\nexport const update${cap} = (id, changes) => { log('updating', id); return patch(id, changes); };\n`,
+    );
+    put(`src/${name}/view.js`, `import { line } from '../shared/format.js';\nexport const show = (row) => [line('title', row.title), line('${field}', row.${field})].join('\\n');\n`);
+    put(
+      `verify_${name}.js`,
+      `import { create${cap}, update${cap} } from './src/index.js';\nconst row = create${cap}({ title: 'a', ${field}: 'x' });\nconst next = update${cap}(row.id, { title: 'b', ${field}: 'y' });\nif (next.title !== 'b' || next.${field} !== 'y') { console.error('${name} update lost ${field}', next); process.exit(1); }\nconsole.log('ok');\n`,
+    );
+  }
+}
+
+const TASKS = {
+  fields: {
+    a: "Updating a task through the update use case ignores its priority: the new value never ends up stored. Find the cause in the task code and fix it, then confirm with the project's check script for tasks.",
+    b: "Updating a note through the update use case ignores its pinned value: the new value never ends up stored. Find the cause in the note code and fix it, then confirm with the project's check script for notes.",
+  },
+  rules: {
+    a: "Creating a task with no title is accepted, but it should be rejected. Find the cause in the task code and fix it, then confirm with the project's check script for tasks.",
+    b: "Creating a note with no title is accepted, but it should be rejected. Find the cause in the note code and fix it, then confirm with the project's check script for notes.",
+  },
+};
+const TASK_A = TASKS[shape].a;
+const TASK_B = TASKS[shape].b;
+
+function cli(dir: string, ...args: string[]): void {
+  execFileSync("node", [CLI, ...args], { cwd: dir, stdio: "pipe" });
+}
+
+function setup(dir: string, fixed: string[]): void {
+  writeProject(dir, fixed);
+  execFileSync("git", ["init", "-q"], { cwd: dir });
+  execFileSync("git", ["add", "-A"], { cwd: dir });
+  execFileSync("git", ["-c", "user.email=a@b.c", "-c", "user.name=ab", "commit", "-qm", "init"], { cwd: dir });
+  // `loopmind install` only connects to a project that already has an OpenCode config.
+  writeFileSync(join(dir, "opencode.jsonc"), "{}\n");
+  cli(dir, "init");
+  cli(dir, "install");
+}
+
+function opencode(dir: string, message: string): void {
+  spawnSync("opencode", ["run", "--auto", "--model", model, message], { cwd: dir, stdio: "pipe", timeout: 600_000 });
+}
+
+function passes(dir: string, name: string): boolean {
+  return spawnSync("node", [`verify_${name}.js`], { cwd: dir }).status === 0;
+}
+
+interface Measure {
+  passed: boolean;
+  toolCalls: number;
+  recalled: boolean;
+  contextSent: number;
+  newTokens: number;
+}
+
+/** Reads the most recent run Loopmind recorded for this project. */
+function measure(dir: string, passed: boolean): Measure {
+  cli(dir, "synthesize");
+  const db = new DatabaseSync(join(dir, ".loopmind", "procedures.db"));
+  const run = db.prepare("SELECT * FROM runs ORDER BY created_at DESC LIMIT 1").get() as
+    | { tool_call_count: number; recalled_procedure_id: string | null; token_usage_json: string | null }
+    | undefined;
+  db.close();
+  const t = run?.token_usage_json
+    ? (JSON.parse(run.token_usage_json) as { input: number; output: number; reasoning: number; cacheRead: number; cacheWrite: number })
+    : undefined;
+  return {
+    passed,
+    toolCalls: run?.tool_call_count ?? -1,
+    recalled: Boolean(run?.recalled_procedure_id),
+    contextSent: t ? t.input + t.cacheRead + t.cacheWrite : -1,
+    newTokens: t ? t.input + t.output + t.reasoning : -1,
+  };
+}
+
+const median = (xs: number[]) => {
+  const s = [...xs].sort((a, b) => a - b);
+  return s.length === 0 ? NaN : s.length % 2 ? s[(s.length - 1) / 2]! : (s[s.length / 2 - 1]! + s[s.length / 2]!) / 2;
+};
+const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / (xs.length || 1);
+
+function main(): void {
+  // OpenCode's background service caches the plugin build.
+  spawnSync("pkill", ["-f", "opencode serve --service"]);
+  const root = mkdtempSync(join(tmpdir(), "loopmind-ab-"));
+  const results: { control: Measure[]; recall: Measure[]; seedCalls: number[] } = { control: [], recall: [], seedCalls: [] };
+
+  for (let i = 0; i < pairs; i++) {
+    const control = join(root, `control-${i}`);
+    mkdirSync(control);
+    setup(control, ["task"]);
+    opencode(control, TASK_B);
+    results.control.push(measure(control, passes(control, "note")));
+
+    const recall = join(root, `recall-${i}`);
+    mkdirSync(recall);
+    setup(recall, []);
+    opencode(recall, TASK_A);
+    const seed = measure(recall, passes(recall, "task"));
+    results.seedCalls.push(seed.toolCalls);
+    // Same source as the control project; only .loopmind keeps what the first task taught.
+    for (const entry of readdirSync(recall)) {
+      if (entry !== ".loopmind" && entry !== ".git" && entry !== "opencode.jsonc") rmSync(join(recall, entry), { recursive: true });
+    }
+    writeProject(recall, ["task"]);
+    opencode(recall, TASK_B);
+    results.recall.push(measure(recall, passes(recall, "note")));
+    console.log(`pair ${i + 1}/${pairs}: control`, results.control[i], "recall", results.recall[i], "seed calls", seed.toolCalls);
+    writeFileSync(outFile, JSON.stringify(results, null, 2));
+  }
+
+  const summary = (label: string, runs: Measure[]) =>
+    `${label}: pass ${runs.filter((r) => r.passed).length}/${runs.length}, ` +
+    `calls mean ${mean(runs.map((r) => r.toolCalls)).toFixed(1)} median ${median(runs.map((r) => r.toolCalls))}, ` +
+    `context mean ${Math.round(mean(runs.map((r) => r.contextSent)))} median ${median(runs.map((r) => r.contextSent))}, ` +
+    `new tokens mean ${Math.round(mean(runs.map((r) => r.newTokens)))} median ${median(runs.map((r) => r.newTokens))}` +
+    (label === "recall" ? `, recall fired ${runs.filter((r) => r.recalled).length}/${runs.length}` : "");
+  console.log("\n" + summary("control", results.control) + "\n" + summary("recall", results.recall));
+  console.log(`seed (task A) calls: ${results.seedCalls.join(", ")}; projects kept in ${root}`);
+}
+
+main();

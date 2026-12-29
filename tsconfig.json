@@ -32,12 +32,6 @@
       "path": "./packages/synthesis"
     },
     {
-      "path": "./packages/retrieval"
-    },
-    {
-      "path": "./packages/embeddings"
-    },
-    {
       "path": "./packages/policy"
     },
     {
@@ -45,9 +39,6 @@
     },
     {
       "path": "./apps/cli"
-    },
-    {
-      "path": "./apps/daemon"
     },
     {
       "path": "./apps/mcp-server"

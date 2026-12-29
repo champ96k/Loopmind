@@ -149,7 +149,7 @@ describe("OpenCode plugin capture", () => {
       addMemory("m1", TASK);
       addRun("r1", 12, { promotedProcedureId: "m1" });
       const text = await prompt(TASK);
-      expect(text).toContain("Check that passed: `pnpm test`\nFiles changed: auth.ts");
+      expect(text).toContain("Edit: auth.ts\nVerify: `pnpm test`");
       expect(text.endsWith(TASK)).toBe(true);
       expect(await prompt(TASK)).toBe(TASK);
       expect(await prompt(TASK, "another")).not.toBe(TASK);

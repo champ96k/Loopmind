@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { AgentEvent } from "@loopmind/event-protocol";
 import { hashIntent, type Procedure } from "@loopmind/core";
 import { analyzeCheckCommand, splitCommand } from "./check-command.js";
-import { changedFiles } from "./edits.js";
+import { changedFiles, editChanges, readOnlyFiles } from "./edits.js";
 import { episodePrompt, type TaskEpisode } from "./segmentation.js";
 import type { VerificationEvidence } from "./verification.js";
 
@@ -55,6 +55,8 @@ export function abstractToProcedure(
     parameters: [],
     steps,
     filesTouched,
+    filesRead: readOnlyFiles(episode.events, filesTouched, command),
+    changes: editChanges(episode.events),
     dependenciesTouched,
     verification: {
       command,

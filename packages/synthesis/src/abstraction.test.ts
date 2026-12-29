@@ -163,4 +163,61 @@ describe("abstractToProcedure", () => {
     expect(procedure?.verification.command).toBe("zsh release/build.sh");
     expect(procedure?.steps).toEqual(["Run `zsh release/build.sh`."]);
   });
+
+  it("records files that were only read, so a recipe can say what to read together", () => {
+    const events: AgentEvent[] = [
+      event({ eventId: "e1", eventType: "prompt", payload: { text: "Add a field" } }),
+      event({ eventId: "e2", eventType: "tool_call", toolName: "read", payload: { file: "model.ts" } }),
+      event({ eventId: "e3", eventType: "tool_result", toolName: "read", resultStatus: "success", payload: { file: "model.ts" } }),
+      event({ eventId: "e4", eventType: "tool_call", toolName: "edit", payload: { file: "a.ts" } }),
+      event({ eventId: "e5", eventType: "tool_result", toolName: "edit", resultStatus: "success", payload: { file: "a.ts" } }),
+      event({ eventId: "e6", eventType: "tool_call", toolName: "bash", arguments: { command: "pnpm test a.ts" }, payload: {} }),
+      event({ eventId: "e7", eventType: "tool_result", toolName: "bash", resultStatus: "success", exitCode: 0, payload: {} }),
+    ];
+    const ep: TaskEpisode = { sessionId: "s1", events };
+    const procedure = abstractToProcedure(ep, classifyVerification(ep), SCOPE, "/trace.jsonl");
+    expect(procedure?.filesTouched).toEqual(["a.ts"]);
+    expect(procedure?.filesRead).toEqual(["model.ts"]);
+  });
+
+  it("keeps only reads beside the edited file, and a small literal edit as a fix pattern", () => {
+    const events: AgentEvent[] = [
+      event({ eventId: "e1", eventType: "prompt", payload: { text: "Add a field" } }),
+      event({ eventId: "e2", eventType: "tool_call", toolName: "read", payload: { file: "src/task/repo.ts" } }),
+      event({ eventId: "e3", eventType: "tool_call", toolName: "read", payload: { file: "src/other/noise.ts" } }),
+      event({ eventId: "e4", eventType: "tool_call", toolName: "read", payload: { file: "src/task/verify_task.js" } }),
+      event({
+        eventId: "e5",
+        eventType: "tool_call",
+        toolName: "edit",
+        arguments: { oldString: "FIELDS = ['title']", newString: "FIELDS = ['title', 'priority']" },
+        payload: { file: "src/task/model.ts" },
+      }),
+      event({ eventId: "e6", eventType: "tool_result", toolName: "edit", resultStatus: "success", payload: { file: "src/task/model.ts" } }),
+      event({ eventId: "e7", eventType: "tool_call", toolName: "bash", arguments: { command: "node src/task/verify_task.js" }, payload: {} }),
+      event({ eventId: "e8", eventType: "tool_result", toolName: "bash", resultStatus: "success", exitCode: 0, payload: {} }),
+    ];
+    const ep: TaskEpisode = { sessionId: "s1", events };
+    const procedure = abstractToProcedure(ep, classifyVerification(ep), SCOPE, "/trace.jsonl");
+    expect(procedure?.filesRead).toEqual(["src/task/repo.ts"]);
+    expect(procedure?.changes).toEqual([
+      { file: "src/task/model.ts", from: "FIELDS = ['title']", to: "FIELDS = ['title', 'priority']" },
+    ]);
+  });
+
+  it("drops multi-line and oversized edits instead of carrying them", () => {
+    const edit = (id: string, from: string, to: string): AgentEvent[] => [
+      event({ eventId: id, eventType: "tool_call", toolName: "edit", arguments: { oldString: from, newString: to }, payload: { file: "a.ts" } }),
+      event({ eventId: `${id}r`, eventType: "tool_result", toolName: "edit", resultStatus: "success", payload: { file: "a.ts" } }),
+    ];
+    const events: AgentEvent[] = [
+      event({ eventId: "p", eventType: "prompt", payload: { text: "Edit" } }),
+      ...edit("m", "a\nb", "c"),
+      ...edit("big", "x".repeat(200), "y"),
+      event({ eventId: "t", eventType: "tool_call", toolName: "bash", arguments: { command: "pnpm test a.ts" }, payload: {} }),
+      event({ eventId: "tr", eventType: "tool_result", toolName: "bash", resultStatus: "success", exitCode: 0, payload: {} }),
+    ];
+    const ep: TaskEpisode = { sessionId: "s1", events };
+    expect(abstractToProcedure(ep, classifyVerification(ep), SCOPE, "/t")?.changes).toEqual([]);
+  });
 });

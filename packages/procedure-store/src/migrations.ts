@@ -64,6 +64,18 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 3,
+    up: (db) => {
+      db.exec("ALTER TABLE procedures ADD COLUMN files_read_json TEXT NOT NULL DEFAULT '[]';");
+    },
+  },
+  {
+    version: 4,
+    up: (db) => {
+      db.exec("ALTER TABLE procedures ADD COLUMN changes_json TEXT NOT NULL DEFAULT '[]';");
+    },
+  },
 ];
 
 /** Runs all migrations newer than the database's current user_version, in order. */

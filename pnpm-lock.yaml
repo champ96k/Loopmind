@@ -243,33 +243,6 @@ importers:
         specifier: workspace:*
         version: link:../../packages/trace-store
 
-  apps/daemon:
-    dependencies:
-      '@loopmind/core':
-        specifier: workspace:*
-        version: link:../../packages/core
-      '@loopmind/embeddings':
-        specifier: workspace:*
-        version: link:../../packages/embeddings
-      '@loopmind/observability':
-        specifier: workspace:*
-        version: link:../../packages/observability
-      '@loopmind/policy':
-        specifier: workspace:*
-        version: link:../../packages/policy
-      '@loopmind/procedure-store':
-        specifier: workspace:*
-        version: link:../../packages/procedure-store
-      '@loopmind/retrieval':
-        specifier: workspace:*
-        version: link:../../packages/retrieval
-      '@loopmind/synthesis':
-        specifier: workspace:*
-        version: link:../../packages/synthesis
-      '@loopmind/trace-store':
-        specifier: workspace:*
-        version: link:../../packages/trace-store
-
   apps/dashboard:
     dependencies:
       '@loopmind/core':
@@ -296,9 +269,6 @@ importers:
       '@loopmind/procedure-store':
         specifier: workspace:*
         version: link:../../packages/procedure-store
-      '@loopmind/retrieval':
-        specifier: workspace:*
-        version: link:../../packages/retrieval
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.3
         version: 1.32.3(supports-color@7.2.0)(zod@4.6.7)
@@ -375,12 +345,6 @@ importers:
         specifier: workspace:*
         version: link:../event-protocol
 
-  packages/embeddings:
-    dependencies:
-      '@loopmind/core':
-        specifier: workspace:*
-        version: link:../core
-
   packages/event-protocol: {}
 
   packages/observability:
@@ -407,15 +371,6 @@ importers:
       '@loopmind/core':
         specifier: workspace:*
         version: link:../core
-
-  packages/retrieval:
-    dependencies:
-      '@loopmind/core':
-        specifier: workspace:*
-        version: link:../core
-      '@loopmind/procedure-store':
-        specifier: workspace:*
-        version: link:../procedure-store
 
   packages/synthesis:
     dependencies:
