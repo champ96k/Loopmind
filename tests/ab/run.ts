@@ -2,6 +2,8 @@
 // Controlled A/B: the same second task with and without a memory from a related first task.
 //
 //   node tests/ab/run.ts [pairs=5] [model] [outFile] [shape=fields|rules]
+//   AB_NOTES=1 adds a fourth arm: a fresh project with no memory, whose AGENTS.md is what `loopmind notes`
+//   generated from the seed run's memory. It tests whether generated notes can do what a hand-written file does.
 //   AB_FILE=1 adds a third arm: no memory, but a hand-written AGENTS.md with the hints a maintainer would
 //   write (where the code lives, what usually breaks, how to check). It is the "is the memory better than
 //   a plain instruction file" test, and it pays the file's cost on every run, as a real file does.
@@ -210,7 +212,8 @@ function main(): void {
   setup(warm, ["task"]);
   opencode(warm, TASK_B);
   const withFile = process.env.AB_FILE === "1";
-  const results: { control: Measure[]; recall: Measure[]; file: Measure[]; seedCalls: number[] } = { control: [], recall: [], file: [], seedCalls: [] };
+  const withNotes = process.env.AB_NOTES === "1";
+  const results: { control: Measure[]; recall: Measure[]; file: Measure[]; notes: Measure[]; seedCalls: number[] } = { control: [], recall: [], file: [], notes: [], seedCalls: [] };
 
   for (let i = 0; i < pairs; i++) {
     const control = join(root, `control-${i}`);
@@ -234,6 +237,7 @@ function main(): void {
     opencode(recall, TASK_A);
     const seed = measure(recall, passes(recall, "task"));
     results.seedCalls.push(seed.toolCalls);
+    const generated = withNotes ? execFileSync("node", [CLI, "notes", "--print"], { cwd: recall }).toString() : "";
     // Same source as the control project; only .loopmind keeps what the first task taught.
     for (const entry of readdirSync(recall)) {
       if (entry !== ".loopmind" && entry !== ".git" && entry !== "opencode.jsonc") rmSync(join(recall, entry), { recursive: true });
@@ -241,6 +245,14 @@ function main(): void {
     writeProject(recall, ["task"]);
     opencode(recall, TASK_B);
     results.recall.push(measure(recall, passes(recall, "note")));
+    if (withNotes) {
+      const notes = join(root, `notes-${i}`);
+      mkdirSync(notes);
+      setup(notes, ["task"]);
+      writeFileSync(join(notes, "AGENTS.md"), generated.includes("loopmind:start") ? generated : "");
+      opencode(notes, TASK_B);
+      results.notes.push(measure(notes, passes(notes, "note")));
+    }
     console.log(`pair ${i + 1}/${pairs}: control`, results.control[i], "recall", results.recall[i], "seed calls", seed.toolCalls);
     writeFileSync(outFile, JSON.stringify(results, null, 2));
   }
@@ -253,6 +265,7 @@ function main(): void {
     (label === "recall" ? `, recall fired ${runs.filter((r) => r.recalled).length}/${runs.length}` : "");
   console.log("\n" + summary("control", results.control) + "\n" + summary("recall", results.recall));
   if (withFile) console.log(summary("file", results.file));
+  if (withNotes) console.log(summary("notes", results.notes));
   console.log(`injection mode: ${process.env.LOOPMIND_INJECT ?? "prompt"}`);
   console.log(`seed (task A) calls: ${results.seedCalls.join(", ")}; projects kept in ${root}`);
 }

@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { OpencodeAdapter } from "@loopmind/adapter-opencode";
 import type { AgentAdapter } from "@loopmind/adapter-sdk";
-import type { ProcedureLifecycleState } from "@loopmind/core";
+import { AGENTS_START, mergeAgentsFile, renderAgentsSection, type ProcedureLifecycleState } from "@loopmind/core";
 import { readTrace } from "@loopmind/trace-store";
 import { ProcedureStore } from "@loopmind/procedure-store";
 import { syncTraceIntoStore } from "@loopmind/synthesis";
@@ -173,6 +173,32 @@ async function cmdDoctor(root: string): Promise<void> {
   }
 }
 
+const AGENTS_FILE = "AGENTS.md";
+
+/** Rewrites the Loopmind section of AGENTS.md from the current memories. Returns how many rules it holds. */
+async function refreshAgentsFile(root: string, store: ProcedureStore): Promise<number> {
+  const section = renderAgentsSection(store.listByProject(root, root), root);
+  const path = join(root, AGENTS_FILE);
+  const existing = await readFile(path, "utf8").catch(() => "");
+  const next = mergeAgentsFile(existing, section);
+  if (next !== existing) await writeFile(path, next);
+  return section === "" ? 0 : section.split("\n").filter((line) => line.startsWith("- ")).length;
+}
+
+async function cmdNotes(root: string, ...flags: string[]): Promise<void> {
+  const store = await ProcedureStore.open(join(root, PROCEDURE_DB_FILE));
+  try {
+    if (flags.includes("--print")) {
+      console.log(renderAgentsSection(store.listByProject(root, root), root) || out.dim("No verified memories to write yet."));
+      return;
+    }
+    const rules = await refreshAgentsFile(root, store);
+    console.log(rules === 0 ? out.dim("No verified memories to write yet, so AGENTS.md was not changed.") : `${out.good("✓")} ${rules} rule(s) written to ${AGENTS_FILE}. Your own text in that file is untouched.`);
+  } finally {
+    store.close();
+  }
+}
+
 async function cmdSynthesize(root: string, ...flags: string[]): Promise<void> {
   const tracePath = join(root, TRACE_FILE);
   const store = await ProcedureStore.open(join(root, PROCEDURE_DB_FILE));
@@ -198,6 +224,9 @@ async function cmdSynthesize(root: string, ...flags: string[]): Promise<void> {
     if (result.verifiedCount === 0) {
       console.log(out.dim("A task becomes a memory when it edits files and a test, build, lint or typecheck then passes."));
     }
+    // Keep the instruction file current, but only for projects that already opted in by running `loopmind notes`.
+    const agents = await readFile(join(root, AGENTS_FILE), "utf8").catch(() => "");
+    if (agents.includes(AGENTS_START)) await refreshAgentsFile(root, store);
     console.log(`${out.dim("See them with")} ${out.accent("loopmind procedure list")} ${out.dim("or")} ${out.accent("loopmind dashboard")}`);
   } finally {
     store.close();
@@ -331,6 +360,7 @@ const COMMANDS: Command[] = [
   { name: "resume", group: "Capture", description: "Start recording again", run: cmdResume },
   { name: "trace show", group: "Capture", description: "List the recorded events", run: cmdTraceShow },
   { name: "synthesize", args: "[--rebuild]", group: "Memory", description: "Turn recorded work into procedures", run: cmdSynthesize },
+  { name: "notes", args: "[--print]", group: "Memory", description: "Write what Loopmind learned into AGENTS.md", run: cmdNotes },
   { name: "procedure list", group: "Memory", description: "List saved procedures", run: cmdProcedureList },
   { name: "procedure show", args: "<id>", group: "Memory", description: "Show a procedure's steps", run: cmdProcedureShow },
   { name: "procedure explain", args: "<id>", group: "Memory", description: "Show why a procedure was saved", run: cmdProcedureExplain },

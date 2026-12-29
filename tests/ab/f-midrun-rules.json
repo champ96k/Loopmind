@@ -1,0 +1,99 @@
+{
+  "control": [
+    {
+      "passed": true,
+      "toolCalls": 8,
+      "recalled": false,
+      "contextSent": 127782,
+      "newTokens": 1225
+    },
+    {
+      "passed": true,
+      "toolCalls": 12,
+      "recalled": false,
+      "contextSent": 182370,
+      "newTokens": 1645
+    },
+    {
+      "passed": true,
+      "toolCalls": 12,
+      "recalled": false,
+      "contextSent": 182336,
+      "newTokens": 1644
+    },
+    {
+      "passed": true,
+      "toolCalls": 14,
+      "recalled": false,
+      "contextSent": 185421,
+      "newTokens": 1888
+    },
+    {
+      "passed": true,
+      "toolCalls": 12,
+      "recalled": false,
+      "contextSent": 182998,
+      "newTokens": 1642
+    },
+    {
+      "passed": true,
+      "toolCalls": 12,
+      "recalled": false,
+      "contextSent": 182991,
+      "newTokens": 1651
+    }
+  ],
+  "recall": [
+    {
+      "passed": true,
+      "toolCalls": 12,
+      "recalled": true,
+      "contextSent": 164885,
+      "newTokens": 2052
+    },
+    {
+      "passed": true,
+      "toolCalls": 13,
+      "recalled": true,
+      "contextSent": 166413,
+      "newTokens": 2597
+    },
+    {
+      "passed": true,
+      "toolCalls": 9,
+      "recalled": true,
+      "contextSent": 145373,
+      "newTokens": 1644
+    },
+    {
+      "passed": true,
+      "toolCalls": 13,
+      "recalled": true,
+      "contextSent": 168336,
+      "newTokens": 2687
+    },
+    {
+      "passed": true,
+      "toolCalls": 11,
+      "recalled": true,
+      "contextSent": 162202,
+      "newTokens": 1905
+    },
+    {
+      "passed": true,
+      "toolCalls": 12,
+      "recalled": true,
+      "contextSent": 163356,
+      "newTokens": 1897
+    }
+  ],
+  "file": [],
+  "seedCalls": [
+    13,
+    14,
+    15,
+    14,
+    14,
+    12
+  ]
+}

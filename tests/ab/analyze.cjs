@@ -1,3 +1,4 @@
+/* eslint-disable */
 // node tests/ab/analyze.cjs <prefix> : prints control vs recall (and file if present) per shape and pooled.
 const med=a=>{const s=[...a].sort((x,y)=>x-y);return s.length%2?s[(s.length-1)/2]:(s[s.length/2-1]+s[s.length/2])/2};
 const mean=a=>a.reduce((x,y)=>x+y,0)/a.length, k=v=>Math.round(v/1000)+"k", pct=(x,c)=>((x/c-1)*100).toFixed(0)+"%";

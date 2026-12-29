@@ -27,6 +27,20 @@
       "recalled": false,
       "contextSent": 182065,
       "newTokens": 1554
+    },
+    {
+      "passed": true,
+      "toolCalls": 4,
+      "recalled": false,
+      "contextSent": 106268,
+      "newTokens": 785
+    },
+    {
+      "passed": true,
+      "toolCalls": 11,
+      "recalled": false,
+      "contextSent": 182164,
+      "newTokens": 1587
     }
   ],
   "recall": [
@@ -57,6 +71,20 @@
       "recalled": true,
       "contextSent": 144325,
       "newTokens": 1523
+    },
+    {
+      "passed": true,
+      "toolCalls": 7,
+      "recalled": true,
+      "contextSent": 124768,
+      "newTokens": 1413
+    },
+    {
+      "passed": true,
+      "toolCalls": 6,
+      "recalled": true,
+      "contextSent": 122032,
+      "newTokens": 1143
     }
   ],
   "file": [],
@@ -64,6 +92,8 @@
     12,
     5,
     12,
-    12
+    12,
+    12,
+    8
   ]
 }

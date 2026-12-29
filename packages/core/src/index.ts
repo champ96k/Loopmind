@@ -237,6 +237,64 @@ export function sameLayoutDirs(repoRoot: string, file: string): string[] {
   }
 }
 
+export const AGENTS_START = "<!-- loopmind:start -->";
+export const AGENTS_END = "<!-- loopmind:end -->";
+const MAX_AGENTS_ENTRIES = 6;
+const MAX_AGENTS_CHARS = 1500;
+
+/**
+ * Rules learned from verified work, written for an instruction file the agent reads at the start of every
+ * session. One entry per place in the code (the fix made for `src/task/model.js` and the one for
+ * `src/note/model.js` are one rule, `src/*\/model.js`). A memory whose files are gone is left out.
+ */
+export function renderAgentsSection(procedures: Procedure[], repoRoot: string): string {
+  const usable = procedures
+    .filter((p) => (p.lifecycleState === "verified" || p.lifecycleState === "active") && p.scope.repoRoot === repoRoot)
+    .filter((p) => p.filesTouched.length > 0 && p.filesTouched.every((f) => existsSync(f.startsWith("/") ? f : join(repoRoot, f))))
+    .sort((a, b) => b.trust.confidence - a.trust.confidence || b.updatedAt.localeCompare(a.updatedAt));
+
+  const entries = new Map<string, string>();
+  for (const p of usable) {
+    const rel = (f: string) => (f.startsWith(`${repoRoot}/`) ? f.slice(repoRoot.length + 1) : f);
+    const file = rel(p.filesTouched[0]!);
+    const siblings = sameLayoutDirs(repoRoot, file);
+    const own = basename(dirname(file));
+    const place = siblings.length > 0 ? `${join(dirname(dirname(file)), "*", basename(file))} (${[own, ...siblings.map((d) => basename(d))].sort().join(", ")})` : file;
+    const key = place;
+    if (entries.has(key)) continue;
+    const change = (p.changes ?? []).find((c) => rel(c.file) === file) ?? (p.changes ?? [])[0];
+    let check = p.verification.command.replaceAll(`cd ${repoRoot} && `, "");
+    if (siblings.length > 0) check = check.replace(new RegExp(`(?<![A-Za-z0-9])${own}(?![A-Za-z0-9])`, "g"), "<name>");
+    const intent = p.intent.replace(/\s+/g, " ");
+    const title = intent.length > 90 ? `${intent.slice(0, 90)}…` : intent;
+    const fix = change ? ` Fix that worked: \`${change.from}\` -> \`${change.to}\`.` : "";
+    entries.set(key, `- ${place}: ${title}.${fix} Check: \`${check}\`${siblings.length > 0 ? " (<name> is the directory)" : ""}.`);
+  }
+
+  const lines: string[] = [];
+  let size = 0;
+  for (const line of [...entries.values()].slice(0, MAX_AGENTS_ENTRIES)) {
+    if (size + line.length > MAX_AGENTS_CHARS) break;
+    lines.push(line);
+    size += line.length + 1;
+  }
+  if (lines.length === 0) return "";
+  return [AGENTS_START, "## Learned in this project (Loopmind)", "Fixes that already passed a check here. Apply the same change to the place the task names.", ...lines, AGENTS_END].join("\n");
+}
+
+/** Puts the section into an instruction file, replacing an earlier one and leaving the rest as written. */
+export function mergeAgentsFile(existing: string, section: string): string {
+  const start = existing.indexOf(AGENTS_START);
+  const end = existing.indexOf(AGENTS_END);
+  if (start !== -1 && end > start) {
+    const before = existing.slice(0, start).replace(/\s+$/, "");
+    const after = existing.slice(end + AGENTS_END.length).replace(/^\s+/, "");
+    return [before, section, after].filter((part) => part !== "").join("\n\n") + "\n";
+  }
+  if (section === "") return existing;
+  return existing === "" ? `${section}\n` : `${existing.replace(/\s+$/, "")}\n\n${section}\n`;
+}
+
 export function renderProcedureNote(procedure: Procedure): string {
   const root = procedure.scope.repoRoot;
   const shorten = (text: string) => text.replaceAll(`cd ${root} && `, "").replaceAll(`${root}/`, "");

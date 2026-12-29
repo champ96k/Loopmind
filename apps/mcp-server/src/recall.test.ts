@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Procedure } from "@loopmind/core";
-import { hashIntent, renderProcedureNote, sameLayoutDirs } from "@loopmind/core";
+import { AGENTS_END, AGENTS_START, hashIntent, mergeAgentsFile, renderAgentsSection, renderProcedureNote, sameLayoutDirs } from "@loopmind/core";
 import { ProcedureStore } from "@loopmind/procedure-store";
 import { recallProcedure } from "./recall.js";
 
@@ -133,6 +133,56 @@ describe("renderProcedureNote", () => {
 
     const note = renderProcedureNote(makeProcedure({ scope: { projectId: "p", repoRoot: root }, filesTouched: [join(root, "src/task/model.js")] }));
     expect(note).toContain("src/task/model.js (same file in src/event, src/note");
+  });
+
+  describe("instruction-file section", () => {
+    function layout(): string {
+      const root = mkdtempSync(join(tmpdir(), "agents-"));
+      for (const entity of ["task", "note"]) {
+        mkdirSync(join(root, "src", entity), { recursive: true });
+        writeFileSync(join(root, "src", entity, "model.js"), "");
+      }
+      return root;
+    }
+    const fix = (root: string, entity: string, id: string) =>
+      makeProcedure({
+        id,
+        scope: { projectId: root, repoRoot: root },
+        intent: `Fix ${entity} update ignoring priority`,
+        filesTouched: [`src/${entity}/model.js`],
+        changes: [{ file: `src/${entity}/model.js`, from: "['title']", to: "['title', 'x']" }],
+        verification: { command: `node verify_${entity}.js`, exitCode: 0, relevanceChecked: true },
+      });
+
+    it("writes one general rule for fixes made in sibling directories", () => {
+      const root = layout();
+      const section = renderAgentsSection([fix(root, "task", "a"), fix(root, "note", "b")], root);
+      expect(section.split("\n").filter((l) => l.startsWith("- "))).toHaveLength(1);
+      expect(section).toContain("src/*/model.js (");
+      expect(section).toContain("`['title']` -> `['title', 'x']`");
+      expect(section).toContain("node verify_<name>.js");
+      expect(section.startsWith(AGENTS_START)).toBe(true);
+      expect(section.endsWith(AGENTS_END)).toBe(true);
+    });
+
+    it("leaves out a memory whose file no longer exists, and writes nothing when none are left", () => {
+      const root = layout();
+      const gone = makeProcedure({ scope: { projectId: root, repoRoot: root }, filesTouched: ["src/missing/model.js"] });
+      expect(renderAgentsSection([gone], root)).toBe("");
+    });
+
+    it("replaces its own section on a rewrite and keeps the user's text", () => {
+      const first = mergeAgentsFile("# Mine\n\nKeep this.\n", `${AGENTS_START}\nold\n${AGENTS_END}`);
+      const second = mergeAgentsFile(first, `${AGENTS_START}\nnew\n${AGENTS_END}`);
+      expect(second).toContain("Keep this.");
+      expect(second).toContain("new");
+      expect(second).not.toContain("old");
+      expect(second.match(/loopmind:start/g)).toHaveLength(1);
+    });
+
+    it("does not touch a file when there is nothing to write", () => {
+      expect(mergeAgentsFile("# Mine\n", "")).toBe("# Mine\n");
+    });
   });
 
   it("stays within its size limit without cutting a command or path in half", () => {
