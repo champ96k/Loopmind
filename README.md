@@ -4,6 +4,8 @@
 
 Works with **Claude Code**, **OpenCode**, **Codex** and **Cursor**. Everything stays on your machine.
 
+[Website and docs](https://loopmind-io.netlify.app) · [Quick start](https://loopmind-io.netlify.app/docs/quick-start) · [Blog](https://loopmind-io.netlify.app/blog) · [GitHub](https://github.com/champ96k/Loopmind) · [npm](https://www.npmjs.com/package/loopmind)
+
 ```bash
 npm install -g loopmind
 cd your-project
@@ -71,7 +73,9 @@ No account, no server, no telemetry. Traces and memories live in `.loopmind/` in
 
 ## Documentation
 
-Full documentation (installation, each agent, every command, configuration, lifecycle, troubleshooting and results) is in [`website/docs`](website/docs) and builds into a static site with `cd website && pnpm install --ignore-workspace && pnpm run build`.
+Full documentation is at **[https://loopmind-io.netlify.app](https://loopmind-io.netlify.app)**: [installation](https://loopmind-io.netlify.app/docs/installation), [each agent](https://loopmind-io.netlify.app/docs/agents/overview), [dashboard](https://loopmind-io.netlify.app/docs/guides/dashboard), [results](https://loopmind-io.netlify.app/docs/results) and [troubleshooting](https://loopmind-io.netlify.app/docs/troubleshooting). The source is in [`website/docs`](website/docs); build it with `cd website && pnpm install --ignore-workspace && pnpm run build`.
+
+Issues and questions: [github.com/champ96k/Loopmind/issues](https://github.com/champ96k/Loopmind/issues).
 
 ## Contributing
 
@@ -88,6 +92,7 @@ See `website/docs/contributing.md` for the project layout and how to add an agen
 
 Built by **Tushar Nikam** (aka **champ96k**).
 
+- Loopmind site: [loopmind-io.netlify.app](https://loopmind-io.netlify.app)
 - Website: [champ96k.com](https://champ96k.com/)
 - GitHub: [github.com/champ96k](https://github.com/champ96k)
 - X: [@champ_96k](https://x.com/champ_96k)
