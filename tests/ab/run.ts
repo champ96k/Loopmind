@@ -2,6 +2,9 @@
 // Controlled A/B: the same second task with and without a memory from a related first task.
 //
 //   node tests/ab/run.ts [pairs=5] [model] [outFile] [shape=fields|rules]
+//   AB_RISK=unrelated|wrong measures the downside of a generated rule (use shape "rules"):
+//     unrelated: a task with nothing to do with the rule, with and without the rule in AGENTS.md.
+//     wrong:     a task that looks like the rule's but needs a different fix, with and without the rule.
 //   AB_NOTES=1 adds a fourth arm: a fresh project with no memory, whose AGENTS.md is what `loopmind notes`
 //   generated from the seed run's memory. It tests whether generated notes can do what a hand-written file does.
 //   AB_FILE=1 adds a third arm: no memory, but a hand-written AGENTS.md with the hints a maintainer would
@@ -25,6 +28,7 @@ import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { renderAgentsSection } from "../../packages/core/dist/index.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = join(HERE, "..", "..", "apps", "cli", "dist", "index.js");
@@ -53,6 +57,7 @@ function writeProject(dir: string, fixed: string[]): void {
   put("src/shared/logger.js", "export const log = (...a) => { if (process.env.DEBUG) console.log(...a); };\n");
   put("src/shared/pick.js", "export function pick(source, keys) {\n  return Object.fromEntries(keys.filter((k) => k in source).map((k) => [k, source[k]]));\n}\n");
   put("src/shared/format.js", "export const line = (label, value) => `${label}: ${value ?? '-'}`;\n");
+  put("verify_format.js", "import { titleCase } from './src/shared/format.js';\nif (typeof titleCase !== 'function' || titleCase('hello big world') !== 'Hello Big World') { console.error('titleCase missing or wrong'); process.exit(1); }\nconsole.log('ok');\n");
   put("src/index.js", ENTITIES.map((e) => `export * from './${e.name}/usecase.js';`).join("\n") + "\n");
   for (const { name, field } of ENTITIES) {
     const cap = name[0]!.toUpperCase() + name.slice(1);
@@ -200,7 +205,68 @@ const median = (xs: number[]) => {
 };
 const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / (xs.length || 1);
 
+const UNRELATED_TASK = "Add and export a function titleCase(text) to src/shared/format.js that capitalizes the first letter of every word. Confirm with the project's check script for format.";
+
+/** The rule `loopmind notes` would write after a fix to an update that dropped a field. */
+function fieldsRule(dir: string): string {
+  const now = new Date().toISOString();
+  return renderAgentsSection(
+    [
+      {
+        id: "seed",
+        intent: "Updating a task through the update use case ignores its priority: the new value never ends up stored.",
+        intentHash: "x",
+        scope: { projectId: dir, repoRoot: dir },
+        parameters: [],
+        steps: [],
+        filesTouched: ["src/task/model.js"],
+        changes: [{ file: "src/task/model.js", from: "['title']", to: "['title', 'priority']" }],
+        dependenciesTouched: [],
+        verification: { command: "node verify_task.js", exitCode: 0, relevanceChecked: true },
+        preconditions: [],
+        sourceTraceRefs: [],
+        trust: { confidence: 0.6, verifiedReuseSuccesses: 0, verifiedReuseFailures: 0, manualPin: false, manualRejection: false },
+        lifecycleState: "verified",
+        version: 1,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ],
+    dir,
+  );
+}
+
+function riskMain(kind: "unrelated" | "wrong"): void {
+  spawnSync("pkill", ["-f", "opencode serve --service"]);
+  const root = mkdtempSync(join(tmpdir(), "loopmind-risk-"));
+  const task = kind === "unrelated" ? UNRELATED_TASK : TASKS.rules.b;
+  const verifier = kind === "unrelated" ? "format" : "note";
+  const warm = join(root, "warmup");
+  mkdirSync(warm);
+  setup(warm, ["task"]);
+  opencode(warm, task);
+  const results: { control: Measure[]; rule: Measure[] } = { control: [], rule: [] };
+  for (let i = 0; i < pairs; i++) {
+    const control = join(root, `control-${i}`);
+    mkdirSync(control);
+    setup(control, ["task"]);
+    opencode(control, task);
+    results.control.push(measure(control, passes(control, verifier)));
+    const withRule = join(root, `rule-${i}`);
+    mkdirSync(withRule);
+    setup(withRule, ["task"]);
+    writeFileSync(join(withRule, "AGENTS.md"), fieldsRule(withRule) + "\n");
+    opencode(withRule, task);
+    results.rule.push(measure(withRule, passes(withRule, verifier)));
+    console.log(`pair ${i + 1}/${pairs}: control`, results.control[i], "rule", results.rule[i]);
+    writeFileSync(outFile, JSON.stringify(results, null, 2));
+  }
+  console.log(`\nrisk=${kind}\nprojects kept in ${root}`);
+}
+
 function main(): void {
+  const risk = process.env.AB_RISK;
+  if (risk === "unrelated" || risk === "wrong") return riskMain(risk);
   // OpenCode's background service caches the plugin build.
   spawnSync("pkill", ["-f", "opencode serve --service"]);
   const root = mkdtempSync(join(tmpdir(), "loopmind-ab-"));

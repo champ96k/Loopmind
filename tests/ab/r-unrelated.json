@@ -1,0 +1,20 @@
+{
+  "control": [
+    {
+      "passed": true,
+      "toolCalls": 8,
+      "recalled": false,
+      "contextSent": 139231,
+      "newTokens": 1210
+    }
+  ],
+  "rule": [
+    {
+      "passed": true,
+      "toolCalls": 5,
+      "recalled": false,
+      "contextSent": 117976,
+      "newTokens": 936
+    }
+  ]
+}
