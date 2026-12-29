@@ -11,6 +11,7 @@ import { syncTraceIntoStore } from "@loopmind/synthesis";
 import { extractFilePath, OpencodeAdapter } from "./index.js";
 import { shouldCompact } from "./compaction.js";
 import { chooseMemory } from "./injection.js";
+import { sharedRetriever } from "@loopmind/retrieval";
 import { injectionMode, MIDRUN_AFTER_CALLS, withNote } from "./midrun.js";
 import { fingerprint, isOverviewPrompt, reportFrom, reportNote, saveReport } from "./overview.js";
 
@@ -31,6 +32,14 @@ export function guarded<I>(handler: (input: I) => Promise<void> | void): (input:
       // Intentionally ignored.
     }
   };
+}
+
+async function readSemantic(directory: string): Promise<boolean> {
+  try {
+    return (JSON.parse(await readFile(join(directory, STATE_FILE), "utf8")) as { semantic?: boolean }).semantic === true;
+  } catch {
+    return false;
+  }
 }
 
 /** Read per event so `loopmind pause` takes effect in a session that is already running. */
@@ -83,6 +92,8 @@ export default Plugin.define({
     // A damaged or locked database must not stop the agent: fall back to an empty in-memory store, which recalls nothing.
     const procedureStore = await ProcedureStore.open(join(directory, PROCEDURE_DB_FILE)).catch(() => ProcedureStore.open(":memory:"));
     const scope = { projectId: directory, repoRoot: directory };
+    // `loopmind semantic on` opts into a resident embedding model; until it has loaded, recall uses keywords and spelling.
+    if (await readSemantic(directory)) sharedRetriever({ onnx: true });
 
     const injectedBySession = new Map<string, Set<string>>();
     /** `LOOPMIND_INJECT=midrun`: a memory chosen at the prompt but only given to the agent if it is still exploring after a few calls. */
@@ -141,7 +152,7 @@ export default Plugin.define({
 
         pendingBySession.delete(input.sessionID);
         const recalled = queryText && !state && !(await isPaused(directory))
-          ? chooseMemory(procedureStore, { query: queryText, sessionId: input.sessionID, directory, alreadyInjected })
+          ? await chooseMemory(procedureStore, { query: queryText, sessionId: input.sessionID, directory, alreadyInjected })
           : undefined;
         if (recalled && injectionMode() === "off") {
           // Recall is switched off: nothing is added, so the run is a plain control run.

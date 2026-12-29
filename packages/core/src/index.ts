@@ -180,34 +180,41 @@ export function recallable(p: Procedure): boolean {
   return p.lifecycleState === "verified" || p.lifecycleState === "active" || p.lifecycleState === "candidate";
 }
 
+/**
+ * Memories whose words overlap the query enough to be "the same task", best first. Words that appear in many
+ * stored intents count for less. This is the precision gate for every retrieval path.
+ */
+export function lexicalMatches(procedures: Procedure[], query: string): Array<{ procedure: Procedure; score: number }> {
+  const active = procedures.filter(recallable).map((procedure) => ({ procedure, tokens: procedureTokens(procedure) }));
+  const weight = (token: string) => {
+    const containing = active.filter((candidate) => candidate.tokens.has(token)).length;
+    return 1 + Math.log((active.length + 1) / (containing + 1));
+  };
+  const words = [...intentTokens(query)].map((token) => ({ token, weight: weight(token) }));
+  const total = words.reduce((sum, entry) => sum + entry.weight, 0);
+  const matches: Array<{ procedure: Procedure; score: number }> = [];
+  for (const { procedure, tokens } of active) {
+    const shared = words.filter((entry) => tokens.has(entry.token));
+    if (shared.length < MIN_SHARED_TOKENS) continue;
+    const score = shared.reduce((sum, entry) => sum + entry.weight, 0) / total;
+    if (score >= LEXICAL_THRESHOLD) matches.push({ procedure, score });
+  }
+  return matches.sort((x, y) => y.score - x.score);
+}
+
+/** The words that describe a stored memory, for search indexes. */
+export function procedureText(procedure: Procedure): string {
+  const names = procedure.filesTouched.map((file) => file.split("/").at(-1) ?? file).join(" ");
+  return `${procedure.intent} ${names}`;
+}
+
 export function recallProcedure(store: RecallableStore, request: RecallQuery): Procedure | undefined {
   const usable = (p: Procedure) => recallable(p) && !request.skip?.(p);
 
   const exact = store.findByIntentHash(hashIntent(request.query)).find(usable);
   if (exact) return exact;
 
-  const active = store
-    .listByProject(request.projectId, request.repoRoot)
-    .filter(recallable)
-    .map((procedure) => ({ procedure, tokens: procedureTokens(procedure) }));
-  const weight = (token: string) => {
-    const containing = active.filter((candidate) => candidate.tokens.has(token)).length;
-    return 1 + Math.log((active.length + 1) / (containing + 1));
-  };
-
-  const query = [...intentTokens(request.query)].map((token) => ({ token, weight: weight(token) }));
-  const total = query.reduce((sum, entry) => sum + entry.weight, 0);
-  let best: { procedure: Procedure; score: number } | undefined;
-  for (const { procedure, tokens } of active) {
-    const shared = query.filter((entry) => tokens.has(entry.token));
-    if (shared.length < MIN_SHARED_TOKENS) continue;
-    const score = shared.reduce((sum, entry) => sum + entry.weight, 0) / total;
-    if (score >= LEXICAL_THRESHOLD && (!best || score > best.score) && usable(procedure)) {
-      best = { procedure, score };
-    }
-  }
-
-  return best?.procedure;
+  return lexicalMatches(store.listByProject(request.projectId, request.repoRoot), request.query).find((m) => usable(m.procedure))?.procedure;
 }
 
 // About 120 tokens. The note stays in the conversation and is re-sent with every later request,

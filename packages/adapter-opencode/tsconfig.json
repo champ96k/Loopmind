@@ -4,7 +4,9 @@
     "outDir": "dist",
     "rootDir": "src"
   },
-  "include": ["src"],
+  "include": [
+    "src"
+  ],
   "references": [
     {
       "path": "../../packages/adapter-sdk"
@@ -26,6 +28,9 @@
     },
     {
       "path": "../../packages/trace-store"
+    },
+    {
+      "path": "../../packages/retrieval"
     }
   ]
 }

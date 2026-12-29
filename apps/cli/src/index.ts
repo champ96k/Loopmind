@@ -5,11 +5,12 @@ import { join } from "node:path";
 import { OpencodeAdapter } from "@loopmind/adapter-opencode";
 import type { AgentAdapter } from "@loopmind/adapter-sdk";
 import type { Procedure } from "@loopmind/core";
-import { AGENTS_START, checkPreconditions, mergeAgentsFile, recallProcedure, renderAgentsSection, renderProcedureNote, type ProcedureLifecycleState } from "@loopmind/core";
+import { AGENTS_START, checkPreconditions, mergeAgentsFile, renderAgentsSection, renderProcedureNote, type ProcedureLifecycleState } from "@loopmind/core";
 import { readTrace } from "@loopmind/trace-store";
 import { ProcedureStore } from "@loopmind/procedure-store";
 import { refreshLifecycle, staleRecallRate, syncTraceIntoStore } from "@loopmind/synthesis";
 import { computeSavings, startDashboardServer } from "@loopmind/dashboard";
+import { loadOnnxEmbedder, Retriever, HashingEmbedder } from "@loopmind/retrieval";
 import { backupProject, listBackups, recoverProject, restoreProject } from "./maintenance.js";
 import { closestCommand, createTheme, renderHelp, renderLogo, renderRows, VERSION, type CommandHelp, type StatusRow } from "./ui.js";
 
@@ -24,6 +25,8 @@ const PROCEDURE_DB_FILE = join(LOOPMIND_DIR, "procedures.db");
 interface State {
   initialized: boolean;
   paused: boolean;
+  /** Match reworded tasks with a local embedding model. */
+  semantic?: boolean;
 }
 
 function getAdapters(): AgentAdapter[] {
@@ -279,18 +282,53 @@ async function cmdReport(root: string, ...flags: string[]): Promise<void> {
 }
 
 async function cmdRecall(root: string, ...words: string[]): Promise<void> {
-  const query = words.join(" ").trim();
+  const explain = words.includes("--explain");
+  const query = words.filter((w) => w !== "--explain").join(" ").trim();
   if (query === "") {
-    console.log(out.dim("Usage: loopmind recall <what you are about to do>"));
+    console.log(out.dim("Usage: loopmind recall [--explain] <what you are about to do>"));
     return;
   }
   const store = await ProcedureStore.open(join(root, PROCEDURE_DB_FILE));
+  const semantic = (await readState(root)).semantic === true;
+  const embedder = (semantic ? await loadOnnxEmbedder() : undefined) ?? new HashingEmbedder();
+  const retriever = new Retriever(embedder);
   try {
-    const procedure = recallProcedure(store, { query, projectId: root, repoRoot: root });
-    console.log(procedure ? `${renderProcedureNote(procedure)}\n\n${out.dim(`See why: loopmind procedure explain ${procedure.id}`)}` : out.dim("No saved memory matches that task."));
+    const ranked = await retriever.search(store.listByProject(root, root), query);
+    const best = ranked[0];
+    console.log(best ? `${renderProcedureNote(best.procedure)}\n\n${out.dim(`See why: loopmind procedure explain ${best.procedure.id}`)}` : out.dim("No saved memory matches that task."));
+    if (explain) {
+      console.log(`\n${out.bold("Retrieval")} ${out.dim(`(${embedder.id})`)}`);
+      for (const r of ranked.slice(0, 5)) {
+        const sig = r.signals;
+        const parts = [sig.exact ? "exact" : "", sig.lexical ? `keywords #${sig.lexical}` : "", sig.keyword ? `FTS5 #${sig.keyword}` : "", sig.vector ? `vector #${sig.vector} (cos ${sig.cosine})` : "", `trust ${sig.trust.toFixed(2)}`, `recency ${sig.recency.toFixed(2)}`].filter(Boolean);
+        console.log(`  ${r.score.toFixed(4)}  ${out.accent(r.procedure.id.slice(0, 8))}  ${r.procedure.intent.slice(0, 50)}  ${out.dim(parts.join(", "))}`);
+      }
+      if (ranked.length === 0) console.log(out.dim("  nothing passed the keyword or vector gates"));
+    }
   } finally {
+    retriever.close();
     store.close();
   }
+}
+
+async function cmdSemantic(root: string, mode?: string): Promise<void> {
+  const state = await readState(root);
+  if (mode !== "on" && mode !== "off") {
+    console.log(`Semantic recall is ${state.semantic ? out.good("on") : out.dim("off")}. Turn it on or off with \`loopmind semantic on|off\`.`);
+    return;
+  }
+  if (mode === "on") {
+    console.log(out.dim("Loading the embedding model (a one-time download of about 25 MB)..."));
+    const embedder = await loadOnnxEmbedder();
+    if (!embedder) {
+      console.error(`${err.bad("✗")} The model could not be loaded. Is @huggingface/transformers installed and the network reachable? Recall keeps using keywords.`);
+      process.exitCode = 1;
+      return;
+    }
+    console.log(`${out.good("✓")} ${embedder.id} loaded.`);
+  }
+  await writeState(root, { ...state, semantic: mode === "on" });
+  console.log(`${out.good("✓")} Semantic recall ${mode}. A running agent session picks it up on its next start.`);
 }
 
 async function cmdSynthesize(root: string, ...flags: string[]): Promise<void> {
@@ -534,7 +572,8 @@ const COMMANDS: Command[] = [
   { name: "resume", group: "Capture", description: "Start recording again", run: cmdResume },
   { name: "trace show", group: "Capture", description: "List the recorded events", run: cmdTraceShow },
   { name: "synthesize", args: "[--rebuild]", group: "Memory", description: "Turn recorded work into procedures", run: cmdSynthesize },
-  { name: "recall", args: "<task>", group: "Memory", description: "Show the memory the agent would be given for a task", run: cmdRecall },
+  { name: "semantic", args: "[on|off]", group: "Memory", description: "Use a local embedding model to match reworded tasks", run: cmdSemantic },
+  { name: "recall", args: "[--explain] <task>", group: "Memory", description: "Show the memory the agent would be given for a task", run: cmdRecall },
   { name: "report", args: "[--days 7]", group: "View", description: "Tasks, cost and memory use over a period", run: cmdReport },
   { name: "notes", args: "[--print] [--file CLAUDE.md]", group: "Memory", description: "Write what Loopmind learned into AGENTS.md", run: cmdNotes },
   { name: "procedure list", group: "Memory", description: "List saved procedures", run: cmdProcedureList },

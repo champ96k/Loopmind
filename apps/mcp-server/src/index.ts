@@ -6,7 +6,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { renderProcedureNote } from "@loopmind/core";
 import { ProcedureStore } from "@loopmind/procedure-store";
-import { recallProcedure } from "./recall.js";
+import { recallHybrid, sharedRetriever } from "@loopmind/retrieval";
 
 const PROCEDURE_DB_FILE = join(".loopmind", "procedures.db");
 
@@ -30,7 +30,7 @@ async function main(): Promise<void> {
       },
     },
     async ({ query, projectId, repoRoot }) => {
-      const procedure = recallProcedure(store, { query, projectId: projectId ?? root, repoRoot: repoRoot ?? root });
+      const procedure = await recallHybrid(store, { query, projectId: projectId ?? root, repoRoot: repoRoot ?? root }, sharedRetriever());
       if (!procedure) {
         return { content: [{ type: "text", text: "No matching procedure found." }] };
       }

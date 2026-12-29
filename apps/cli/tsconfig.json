@@ -4,7 +4,9 @@
     "outDir": "dist",
     "rootDir": "src"
   },
-  "include": ["src"],
+  "include": [
+    "src"
+  ],
   "references": [
     {
       "path": "../../packages/core"
@@ -35,6 +37,9 @@
     },
     {
       "path": "../dashboard"
+    },
+    {
+      "path": "../../packages/retrieval"
     }
   ]
 }

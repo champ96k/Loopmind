@@ -4,13 +4,18 @@
     "outDir": "dist",
     "rootDir": "src"
   },
-  "include": ["src"],
+  "include": [
+    "src"
+  ],
   "references": [
     {
       "path": "../../packages/core"
     },
     {
       "path": "../../packages/procedure-store"
+    },
+    {
+      "path": "../../packages/retrieval"
     }
   ]
 }

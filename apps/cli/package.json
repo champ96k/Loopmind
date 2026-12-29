@@ -14,15 +14,16 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@loopmind/core": "workspace:*",
-    "@loopmind/event-protocol": "workspace:*",
-    "@loopmind/procedure-store": "workspace:*",
-    "@loopmind/policy": "workspace:*",
-    "@loopmind/observability": "workspace:*",
-    "@loopmind/adapter-sdk": "workspace:*",
     "@loopmind/adapter-opencode": "workspace:*",
-    "@loopmind/trace-store": "workspace:*",
+    "@loopmind/adapter-sdk": "workspace:*",
+    "@loopmind/core": "workspace:*",
+    "@loopmind/dashboard": "workspace:*",
+    "@loopmind/event-protocol": "workspace:*",
+    "@loopmind/observability": "workspace:*",
+    "@loopmind/policy": "workspace:*",
+    "@loopmind/procedure-store": "workspace:*",
+    "@loopmind/retrieval": "workspace:*",
     "@loopmind/synthesis": "workspace:*",
-    "@loopmind/dashboard": "workspace:*"
+    "@loopmind/trace-store": "workspace:*"
   }
 }

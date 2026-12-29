@@ -30,6 +30,7 @@
     "@loopmind/event-protocol": "workspace:*",
     "@loopmind/policy": "workspace:*",
     "@loopmind/procedure-store": "workspace:*",
+    "@loopmind/retrieval": "workspace:*",
     "@loopmind/synthesis": "workspace:*",
     "@loopmind/trace-store": "workspace:*",
     "@opencode/plugin": "^2.6.7",

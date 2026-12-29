@@ -1,5 +1,6 @@
 // Decides whether a stored memory is worth adding to a prompt.
-import { checkPreconditions, intentTokens, recallProcedure, type Procedure } from "@loopmind/core";
+import { checkPreconditions, intentTokens, type Procedure } from "@loopmind/core";
+import { recallHybrid, sharedRetriever, type Retriever } from "@loopmind/retrieval";
 import type { ProcedureStore } from "@loopmind/procedure-store";
 
 // Below this the task was already cheap. Controlled tests on tasks needing
@@ -15,9 +16,11 @@ export interface MemoryRequest {
   directory: string;
   /** Procedures this session has already been given. */
   alreadyInjected: ReadonlySet<string>;
+  /** Defaults to the process-wide retriever. */
+  retriever?: Retriever;
 }
 
-export function chooseMemory(store: ProcedureStore, request: MemoryRequest): Procedure | undefined {
+export async function chooseMemory(store: ProcedureStore, request: MemoryRequest): Promise<Procedure | undefined> {
   const { query, sessionId, directory, alreadyInjected } = request;
   const scope = { projectId: directory, repoRoot: directory };
   // A one-word prompt such as "continue" does not say which task is meant.
@@ -47,5 +50,5 @@ export function chooseMemory(store: ProcedureStore, request: MemoryRequest): Pro
     return recalls.length >= TRIAL_RECALLS && helped.length * 2 < recalls.length;
   };
 
-  return recallProcedure(store, { query, ...scope, skip });
+  return recallHybrid(store, { query, ...scope, skip }, request.retriever ?? sharedRetriever());
 }
