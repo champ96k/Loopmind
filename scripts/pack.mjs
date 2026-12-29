@@ -34,7 +34,7 @@ writeFileSync(`${out}/package.json`, JSON.stringify({
   author: "Tushar Nikam",
   description: "Procedural memory for coding agents: learns verified task procedures from agent sessions and hands them to the next session.",
   type: "module",
-  bin: { loopmind: "./dist/index.js", "loopmind-mcp": "./dist/mcp-server.js" },
+  bin: { loopmind: "dist/index.js", "loopmind-mcp": "dist/mcp-server.js" },
   files: ["dist", "plugin", "public", "README.md", "LICENSE"],
   engines: { node: ">=22.5" },
   keywords: ["coding-agent", "claude-code", "opencode", "codex", "cursor", "memory", "mcp"],
