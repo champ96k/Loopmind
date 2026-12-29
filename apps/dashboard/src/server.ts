@@ -69,6 +69,12 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   const scope = { projectId: options.projectId, repoRoot: options.repoRoot };
 
   const server = createServer((req, res) => {
+    // Only answer requests addressed to this machine, so a web page cannot reach the dashboard by DNS rebinding.
+    const host = (req.headers.host ?? "").replace(/:\d+$/, "");
+    if (host !== "127.0.0.1" && host !== "localhost" && host !== "[::1]") {
+      res.writeHead(403).end("Forbidden");
+      return;
+    }
     const url = new URL(req.url ?? "/", "http://localhost");
 
     void (async () => {
@@ -187,7 +193,13 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     });
   });
 
-  await new Promise<void>((resolve) => server.listen(options.port ?? 0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", (error: NodeJS.ErrnoException) => {
+      store.close();
+      reject(error.code === "EADDRINUSE" ? new Error(`Port ${options.port} is already in use. Pick another with --port, or leave it out to use any free port.`) : error);
+    });
+    server.listen(options.port ?? 0, "127.0.0.1", resolve);
+  });
   const address = server.address();
   const port = typeof address === "object" && address !== null ? address.port : options.port;
 

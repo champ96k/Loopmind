@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Loopmind command-line interface.
+import { spawn } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -538,7 +539,14 @@ async function cmdTraceShow(root: string): Promise<void> {
   console.log(`\n${events.length} event(s)${skippedLines > 0 ? `, ${skippedLines} skipped line(s)` : ""}`);
 }
 
-async function cmdDashboard(root: string): Promise<void> {
+async function cmdDashboard(root: string, ...args: string[]): Promise<void> {
+  const portIndex = args.indexOf("--port");
+  const port = portIndex >= 0 ? Number(args[portIndex + 1]) : undefined;
+  if (port !== undefined && !(Number.isInteger(port) && port > 0 && port < 65536)) {
+    console.error(`${err.bad("✗")} --port needs a number between 1 and 65535.`);
+    process.exitCode = 1;
+    return;
+  }
   if (!(await readState(root)).initialized) {
     console.error(`${err.bad("✗")} Loopmind is not set up in ${root}, so there is nothing to show.`);
     console.error(`Run ${err.accent("loopmind dashboard")} inside the project you work on, or ${err.accent("loopmind init")} to set this one up.`);
@@ -546,14 +554,25 @@ async function cmdDashboard(root: string): Promise<void> {
     return;
   }
 
-  const { url, close } = await startDashboardServer({
+  const started = await startDashboardServer({
     procedureDbPath: join(root, PROCEDURE_DB_FILE),
     tracePath: join(root, TRACE_FILE),
     projectId: root,
     repoRoot: root,
+    ...(port !== undefined ? { port } : {}),
+  }).catch((error: Error) => {
+    console.error(`${err.bad("✗")} ${error.message}`);
+    process.exitCode = 1;
+    return undefined;
   });
+  if (!started) return;
+  const { url, close } = started;
   console.log(`Loopmind dashboard running at ${out.accent(url)}`);
   console.log(out.dim("Press Ctrl+C to stop."));
+  if (args.includes("--open")) {
+    const opener = process.platform === "darwin" ? "open" : process.platform === "win32" ? "explorer" : "xdg-open";
+    spawn(opener, [url], { stdio: "ignore", detached: true }).on("error", () => {}).unref();
+  }
 
   const shutdown = () => {
     close();
@@ -592,7 +611,7 @@ const COMMANDS: Command[] = [
   { name: "restore", args: "[folder]", group: "Setup", description: "Put a backup back (latest by default)", run: cmdRestore },
   { name: "recover", group: "Setup", description: "Check the database; rebuild from the trace if damaged", run: cmdRecover },
   { name: "status", group: "View", description: "Show project, capture and agent state", run: cmdStatus },
-  { name: "dashboard", group: "View", description: "Start the local web dashboard", run: cmdDashboard },
+  { name: "dashboard", args: "[--port N] [--open]", group: "View", description: "See runs and memories in your browser", run: cmdDashboard },
 ];
 
 function resolveCommand(args: string[]): { command: Command; rest: string[] } | undefined {

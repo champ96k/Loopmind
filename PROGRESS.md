@@ -305,7 +305,8 @@ Not one of the PRD's phases; added to make runs and procedures inspectable. A lo
  
 ### Phase 6 — Packaging and monetization
  
-- [x] Quick start — `README.md` (npm publish and a docs site not done; package is still `private`)
+- [x] Quick start — `README.md`
+- [x] Publishable package — `pnpm bundle` builds `release/` (bundled CLI, hook runner, OpenCode plugin, MCP server, dashboard files, 2.9 MB). Tested by packing it, installing the tarball in an empty folder, and running `init`, `install`, a hook, `doctor`, `synthesize` and `dashboard` from there. **Not yet published to npm** (needs your npm login and the license decision). No docs site.
 - [ ] License decision made and reviewed
 - [x] Edition boundaries drafted — `docs/EDITIONS.md` (needs your review)
 - [ ] Willingness-to-pay validated on collaboration and governance, not on the local store

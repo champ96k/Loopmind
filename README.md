@@ -6,6 +6,16 @@ Procedural memory for coding agents. Loopmind watches an agent session, synthesi
 
 Loopmind watches your coding agent work, keeps the tasks that ended with a passing check, and gives the next session the short note it needs (where the code is, which command verified it) so it skips the search. The biggest measured saving comes from `loopmind notes`, which writes those notes into `AGENTS.md` / `CLAUDE.md` where the agent reads them first. In a controlled run on a real task class this cut median context by 44% with the pass rate unchanged (see `PROGRESS.md` for every number, including the runs that did not help). Everything stays on your machine.
 
+## Install
+
+```
+npm install -g loopmind
+```
+
+Needs Node 22.5 or newer. Then, in each project you want Loopmind to learn from, run `loopmind init` and `loopmind install` (below). To see what it has learned, run `loopmind dashboard` in that project (`--open` opens your browser, `--port N` picks a port). The dashboard only listens on 127.0.0.1 and refuses requests addressed to any other host name.
+
+Not on npm yet? Build from a checkout: see "Install the CLI globally" below.
+
 ## Quick start
 
 ```

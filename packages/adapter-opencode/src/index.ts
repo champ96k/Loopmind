@@ -1,6 +1,6 @@
 // OpenCode provider adapter.
 import { randomUUID } from "node:crypto";
-import { statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,7 +17,10 @@ import {
 // local directory paths; it does not support package subpath specifiers,
 // and this package isn't published, so install() must write this
 // package's own absolute directory path.
-const PACKAGE_ROOT = dirname(fileURLToPath(import.meta.url));
+// In the published bundle the plugin lives in a `plugin` folder next to `dist`; in a source checkout it is this folder.
+const HERE = dirname(fileURLToPath(import.meta.url));
+const BUNDLED_PLUGIN = join(HERE, "..", "plugin");
+const PACKAGE_ROOT = existsSync(join(BUNDLED_PLUGIN, "package.json")) ? BUNDLED_PLUGIN : HERE;
 
 interface OpencodeConfig {
   plugins?: string[];

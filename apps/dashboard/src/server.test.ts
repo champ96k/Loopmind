@@ -72,6 +72,21 @@ describe("dashboard server", () => {
     rmSync(dbDir, { recursive: true, force: true });
   });
 
+  it("refuses requests addressed to any other host name (DNS rebinding)", async () => {
+    const { request } = await import("node:http");
+    const status = await new Promise<number>((resolve, reject) => {
+      const req = request(`${handle.url}/api/runs`, { headers: { Host: "evil.example" } }, (res) => resolve(res.statusCode ?? 0));
+      req.on("error", reject);
+      req.end();
+    });
+    expect(status).toBe(403);
+  });
+
+  it("says plainly when the port is taken", async () => {
+    const port = Number(new URL(handle.url).port);
+    await expect(startDashboardServer({ procedureDbPath: dbPath, tracePath: join(dbDir, "t.jsonl"), port, ...SCOPE })).rejects.toThrow(/already in use/);
+  });
+
   it("GET /api/runs returns runs scoped to the project", async () => {
     const res = await fetch(`${handle.url}/api/runs`);
     const runs = (await res.json()) as Run[];
