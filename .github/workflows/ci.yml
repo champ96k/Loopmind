@@ -22,3 +22,5 @@ jobs:
       - run: pnpm lint
       # Includes the latency guards: recall p95 < 60 ms at 500 memories, trace append p95 < 5 ms.
       - run: pnpm test
+      - run: pnpm bundle
+      - run: sh scripts/smoke.sh
