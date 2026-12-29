@@ -104,8 +104,15 @@ describe("renderProcedureNote", () => {
       }),
     );
     expect(note).toContain(
-      "Search: `grep -rn a src`\nFix pattern: src/auth.ts `['a']` -> `['a', 'b']`\nEdit: src/auth.ts\nRead together: src/model.ts\nRun: `pnpm build`\nVerify: `pnpm test`\n",
+      "Search: `grep -rn a src`\nFix pattern: src/auth.ts `['a']` -> `['a', 'b']`\nEdit: src/auth.ts\nRun: `pnpm build`\nVerify: `pnpm test`\n",
     );
+  });
+
+  it("leaves out one-off commands that are too long to be worth carrying", () => {
+    const note = renderProcedureNote(makeProcedure({ steps: [`Run \`rg -n a src && ${"x ".repeat(100)}\`.`, "Run `pnpm build`."] }));
+    expect(note).toContain("Run: `pnpm build`");
+    expect(note).not.toContain("x x x");
+    expect(note).not.toContain("Search:");
   });
 
   it("stays within its size limit without cutting a command or path in half", () => {

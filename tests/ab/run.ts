@@ -156,6 +156,13 @@ function main(): void {
   // OpenCode's background service caches the plugin build.
   spawnSync("pkill", ["-f", "opencode serve --service"]);
   const root = mkdtempSync(join(tmpdir(), "loopmind-ab-"));
+
+  // The first run after the OpenCode service restarts is much more expensive (20+ calls) than a steady-state one.
+  // A throwaway run absorbs that so it cannot skew pair 0. Its result is never recorded.
+  const warm = join(root, "warmup");
+  mkdirSync(warm);
+  setup(warm, ["task"]);
+  opencode(warm, TASK_B);
   const results: { control: Measure[]; recall: Measure[]; seedCalls: number[] } = { control: [], recall: [], seedCalls: [] };
 
   for (let i = 0; i < pairs; i++) {
@@ -189,6 +196,7 @@ function main(): void {
     `new tokens mean ${Math.round(mean(runs.map((r) => r.newTokens)))} median ${median(runs.map((r) => r.newTokens))}` +
     (label === "recall" ? `, recall fired ${runs.filter((r) => r.recalled).length}/${runs.length}` : "");
   console.log("\n" + summary("control", results.control) + "\n" + summary("recall", results.recall));
+  console.log(`injection mode: ${process.env.LOOPMIND_INJECT ?? "prompt"}`);
   console.log(`seed (task A) calls: ${results.seedCalls.join(", ")}; projects kept in ${root}`);
 }
 

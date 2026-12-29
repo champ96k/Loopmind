@@ -101,10 +101,14 @@ describe("OpenCode plugin capture", () => {
     let store: ProcedureStore;
 
     beforeEach(async () => {
+      process.env.LOOPMIND_INJECT = "prompt";
       store = await ProcedureStore.open(join(dir, ".loopmind/procedures.db"));
       writeFileSync(join(dir, "auth.ts"), "");
     });
-    afterEach(() => store.close());
+    afterEach(() => {
+      delete process.env.LOOPMIND_INJECT;
+      store.close();
+    });
 
     const addMemory = (id: string, intent: string, overrides: Partial<Procedure> = {}) =>
       store.insert({
@@ -155,6 +159,43 @@ describe("OpenCode plugin capture", () => {
       expect(await prompt(TASK, "another")).not.toBe(TASK);
     });
 
+    it("in midrun mode leaves the prompt alone and adds the note to the third call's output, unless an edit came first", async () => {
+      process.env.LOOPMIND_INJECT = "midrun";
+      try {
+        addMemory("m1", TASK);
+        addRun("r1", 12, { promotedProcedureId: "m1" });
+        expect(await prompt(TASK)).toBe(TASK);
+        const call = async (tool: string, sessionID: string) => {
+          const input = { sessionID, tool, id: "c", status: "completed", result: { content: "out" } as { content: string } };
+          await hooks.get("execute.after")!(input);
+          return input.result.content;
+        };
+        expect(await call("read", "now")).toBe("out");
+        expect(await call("grep", "now")).toBe("out");
+        expect(await call("read", "now")).toContain("Verify: `pnpm test`");
+        expect(await call("read", "now")).toBe("out");
+
+        expect(await prompt(TASK, "other")).toBe(TASK);
+        expect(await call("read", "other")).toBe("out");
+        expect(await call("edit", "other")).toBe("out");
+        expect(await call("read", "other")).toBe("out");
+        expect(await call("read", "other")).toBe("out");
+      } finally {
+        process.env.LOOPMIND_INJECT = "prompt";
+      }
+    });
+
+    it("in off mode adds nothing", async () => {
+      process.env.LOOPMIND_INJECT = "off";
+      try {
+        addMemory("m1", TASK);
+        addRun("r1", 12, { promotedProcedureId: "m1" });
+        expect(await prompt(TASK)).toBe(TASK);
+      } finally {
+        process.env.LOOPMIND_INJECT = "prompt";
+      }
+    });
+
     it("adds nothing while paused", async () => {
       addMemory("m1", TASK);
       addRun("r1", 12, { promotedProcedureId: "m1" });
@@ -182,6 +223,12 @@ describe("OpenCode plugin capture", () => {
 
     it("skips a memory whose changed files are all gone", async () => {
       addMemory("m1", TASK, { filesTouched: ["deleted.ts"] });
+      addRun("r1", 12, { promotedProcedureId: "m1" });
+      expect(await prompt(TASK)).toBe(TASK);
+    });
+
+    it("skips a memory when any one of its changed files is gone", async () => {
+      addMemory("m1", TASK, { filesTouched: [join(dir, "auth.ts"), "moved.ts"] });
       addRun("r1", 12, { promotedProcedureId: "m1" });
       expect(await prompt(TASK)).toBe(TASK);
     });
@@ -242,5 +289,21 @@ describe("OpenCode plugin capture", () => {
     expect(await prompt("b")).toBe("check progress");
     writeFileSync(join(dir, "new.ts"), "x");
     expect(await prompt("c")).toBe("check progress");
+  });
+});
+
+describe("mid-run injection helpers", () => {
+  it("appends the note to string, array and output results", async () => {
+    const { withNote, injectionMode } = await import("./midrun.js");
+    expect(withNote({ content: "out" }, "N").content).toBe("out\n\nN");
+    expect(withNote({ content: [{ type: "text", text: "a" }] }, "N").content).toEqual([
+      { type: "text", text: "a" },
+      { type: "text", text: "N" },
+    ]);
+    expect(withNote({ output: "o" }, "N").output).toBe("o\n\nN");
+    expect(withNote<{ content?: unknown }>({}, "N").content).toBe("N");
+    expect(injectionMode({ LOOPMIND_INJECT: "prompt" })).toBe("prompt");
+    expect(injectionMode({ LOOPMIND_INJECT: "off" })).toBe("off");
+    expect(injectionMode({})).toBe("midrun");
   });
 });

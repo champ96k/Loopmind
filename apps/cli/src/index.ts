@@ -173,10 +173,17 @@ async function cmdDoctor(root: string): Promise<void> {
   }
 }
 
-async function cmdSynthesize(root: string): Promise<void> {
+async function cmdSynthesize(root: string, ...flags: string[]): Promise<void> {
   const tracePath = join(root, TRACE_FILE);
   const store = await ProcedureStore.open(join(root, PROCEDURE_DB_FILE));
   try {
+    if (flags.includes("--rebuild")) {
+      // Runs are derived from the trace, so they can be rebuilt (for example after a segmentation fix).
+      // Memories are kept: re-syncing finds the same content and keeps the existing procedure.
+      const stale = store.listRuns(root, root);
+      for (const run of stale) store.deleteRun(run.id);
+      console.log(out.dim(`Rebuilding ${stale.length} run(s) from the trace; memories are kept.`));
+    }
     const result = await syncTraceIntoStore(store, tracePath, { projectId: root, repoRoot: root });
     if (result.episodeCount === 0) {
       console.log(out.dim("No trace events to synthesize from."));
@@ -323,7 +330,7 @@ const COMMANDS: Command[] = [
   { name: "pause", group: "Capture", description: "Stop recording agent activity", run: cmdPause },
   { name: "resume", group: "Capture", description: "Start recording again", run: cmdResume },
   { name: "trace show", group: "Capture", description: "List the recorded events", run: cmdTraceShow },
-  { name: "synthesize", group: "Memory", description: "Turn recorded work into procedures", run: cmdSynthesize },
+  { name: "synthesize", args: "[--rebuild]", group: "Memory", description: "Turn recorded work into procedures", run: cmdSynthesize },
   { name: "procedure list", group: "Memory", description: "List saved procedures", run: cmdProcedureList },
   { name: "procedure show", args: "<id>", group: "Memory", description: "Show a procedure's steps", run: cmdProcedureShow },
   { name: "procedure explain", args: "<id>", group: "Memory", description: "Show why a procedure was saved", run: cmdProcedureExplain },

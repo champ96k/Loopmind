@@ -97,10 +97,11 @@ export interface HomeStats {
 }
 
 /**
- * Aggregates real savings across every run that had a comparable earlier
- * run and came out ahead (fewer tool calls). A run that matched a prior
- * one but used more tool calls contributes nothing — this is "savings,"
- * not "net change." mostSimilarIntentGroup is the largest group of
+ * Net change in tool calls and new tokens across runs that were given a
+ * recalled memory and had a comparable earlier run. Positive means saved,
+ * negative means the recalled runs cost more. Counting only wins would
+ * overstate: controlled A/B runs showed recall wins and losses roughly
+ * cancel on cheap tasks. mostSimilarIntentGroup is the largest group of
  * lexically-similar run intents, as a proxy for "most repeated task,"
  * since there is no recall-at-runtime history to rank by actual reuse.
  */
@@ -109,14 +110,14 @@ export function computeHomeStats(runs: Run[], comparisons: Map<string, RunCompar
   let tokensSaved = 0;
   let runsWithSavings = 0;
 
+  // Net, and only for runs that were handed a memory: a run that cost more than its
+  // earlier match subtracts, and a run nothing was recalled for is not Loopmind's doing.
   for (const run of runs) {
     const comparison = comparisons.get(run.id);
-    if (!comparison || comparison.toolCallDelta === undefined) continue;
-    if (comparison.toolCallDelta < 0) {
-      toolCallsSaved += -comparison.toolCallDelta;
-      if (comparison.tokenDelta !== undefined && comparison.tokenDelta < 0) tokensSaved += -comparison.tokenDelta;
-      runsWithSavings++;
-    }
+    if (!run.recalledProcedureId || !comparison || comparison.toolCallDelta === undefined) continue;
+    toolCallsSaved += -comparison.toolCallDelta;
+    if (comparison.tokenDelta !== undefined) tokensSaved += -comparison.tokenDelta;
+    runsWithSavings++;
   }
 
   const groups = new Map<string, number>();

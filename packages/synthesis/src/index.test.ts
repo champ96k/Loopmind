@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentEvent } from "@loopmind/event-protocol";
 import { ProcedureStore } from "@loopmind/procedure-store";
-import { syncTraceIntoStore } from "./index.js";
+import type { Procedure, Run } from "@loopmind/core";
+import { syncTraceIntoStore, updateTrustFromRuns } from "./index.js";
 
 function event(overrides: Partial<AgentEvent> & Pick<AgentEvent, "eventId" | "sessionId" | "eventType">): AgentEvent {
   return {
@@ -251,6 +252,32 @@ describe("syncTraceIntoStore", () => {
       ["look around", "unverified", "2026-12-28T09:00:00.000Z"],
     ]);
     expect((await syncTraceIntoStore(store, tracePath, SCOPE)).skippedCount).toBe(1);
+    store.close();
+  });
+});
+
+describe("updateTrustFromRuns", () => {
+  it("counts a cheaper verified recall as a success and anything else as a failure, without double counting", async () => {
+    const store = await ProcedureStore.open(":memory:");
+    const now = new Date().toISOString();
+    const procedure: Procedure = {
+      id: "m1", intent: "t", intentHash: "h", scope: SCOPE, parameters: [], steps: [], filesTouched: [], dependenciesTouched: [],
+      verification: { command: "pnpm test", exitCode: 0, relevanceChecked: true }, preconditions: [], sourceTraceRefs: [],
+      trust: { confidence: 0.6, verifiedReuseSuccesses: 0, verifiedReuseFailures: 0, manualPin: false, manualRejection: false },
+      lifecycleState: "verified", version: 1, createdAt: now, updatedAt: now,
+    };
+    store.insert(procedure);
+    const run = (id: string, calls: number, extra: Partial<Run>): Run => ({
+      id, scope: SCOPE, sessionId: "s", intent: "t", verificationStatus: "verified", toolCallCount: calls, eventCount: 0,
+      sourceTraceRef: { traceFilePath: "", eventIds: [] }, createdAt: now, ...extra,
+    });
+    store.insertRun(run("src", 12, { promotedProcedureId: "m1" }));
+    store.insertRun(run("good", 6, { recalledProcedureId: "m1" }));
+    store.insertRun(run("bad", 14, { recalledProcedureId: "m1" }));
+    updateTrustFromRuns(store, SCOPE);
+    updateTrustFromRuns(store, SCOPE);
+    const trust = store.getById("m1")!.trust;
+    expect(trust).toMatchObject({ verifiedReuseSuccesses: 1, verifiedReuseFailures: 1, confidence: 0.55 });
     store.close();
   });
 });

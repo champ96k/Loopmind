@@ -204,6 +204,8 @@ export function recallProcedure(store: RecallableStore, request: RecallQuery): P
 // so it carries only what lets the agent skip a search or read cycle.
 const MAX_NOTE_CHARS = 480;
 const MAX_NOTE_INTENT_CHARS = 100;
+// A command longer than this is a one-off script, not something worth carrying in every note.
+const MAX_COMMAND_CHARS = 140;
 const SEARCH_COMMAND = /^(?:cd [^&]+&& )?(?:git grep|grep|egrep|rg|ag|find|fd)\s/;
 
 /**
@@ -234,11 +236,10 @@ export function renderProcedureNote(procedure: Procedure): string {
   const check = shorten(procedure.verification.command);
   const commands = procedure.steps
     .map((step) => shorten(step.replace(/^Run `([\s\S]*)`\.$/, "$1")))
-    .filter((command) => command !== check);
+    .filter((command) => command !== check && command.length <= MAX_COMMAND_CHARS);
   const searches = commands.filter((command) => SEARCH_COMMAND.test(command));
   const others = commands.filter((command) => !SEARCH_COMMAND.test(command));
   const edited = procedure.filesTouched.map(shorten);
-  const read = (procedure.filesRead ?? []).map(shorten).filter((file) => !edited.includes(file));
 
   // The check always fits, so its room is set aside before the optional lines.
   const verifyLine = `Verify: \`${check}\``;
@@ -249,7 +250,6 @@ export function renderProcedureNote(procedure: Procedure): string {
     (procedure.changes ?? []).slice(0, 2).map((c) => `${shorten(c.file)} \`${c.from}\` -> \`${c.to}\``),
   );
   addLine("Edit", edited);
-  addLine("Read together", read.slice(0, 5));
   addLine("Run", others.map((command) => `\`${command}\``));
   return [...lines, verifyLine, footer].join("\n");
 }

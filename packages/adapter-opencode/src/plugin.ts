@@ -5,11 +5,12 @@ import { Plugin } from "@opencode/plugin";
 import { isExcluded, loadPolicy, redactSecretsDeep, type CapturePolicy } from "@loopmind/policy";
 import { TraceWriter } from "@loopmind/trace-store";
 import { ProcedureStore } from "@loopmind/procedure-store";
-import { renderProcedureNote } from "@loopmind/core";
+import { renderProcedureNote, type Procedure } from "@loopmind/core";
 import { syncTraceIntoStore } from "@loopmind/synthesis";
 import { extractFilePath, OpencodeAdapter } from "./index.js";
 import { shouldCompact } from "./compaction.js";
 import { chooseMemory } from "./injection.js";
+import { injectionMode, MIDRUN_AFTER_CALLS, withNote } from "./midrun.js";
 import { fingerprint, isOverviewPrompt, reportFrom, reportNote, saveReport } from "./overview.js";
 
 const POLICY_FILE = "loopmind.policy.yaml";
@@ -68,6 +69,8 @@ export default Plugin.define({
     const scope = { projectId: directory, repoRoot: directory };
 
     const injectedBySession = new Map<string, Set<string>>();
+    /** `LOOPMIND_INJECT=midrun`: a memory chosen at the prompt but only given to the agent if it is still exploring after a few calls. */
+    const pendingBySession = new Map<string, { procedure: Procedure; calls: number }>();
     /** Sessions answering an overview question, with the code's state when it was asked. */
     const overviewBySession = new Map<string, string>();
 
@@ -119,10 +122,15 @@ export default Plugin.define({
           }
         }
 
+        pendingBySession.delete(input.sessionID);
         const recalled = queryText && !state && !(await isPaused(directory))
           ? chooseMemory(procedureStore, { query: queryText, sessionId: input.sessionID, directory, alreadyInjected })
           : undefined;
-        if (recalled) {
+        if (recalled && injectionMode() === "off") {
+          // Recall is switched off: nothing is added, so the run is a plain control run.
+        } else if (recalled && injectionMode() === "midrun") {
+          pendingBySession.set(input.sessionID, { procedure: recalled, calls: 0 });
+        } else if (recalled) {
           injectedBySession.set(input.sessionID, alreadyInjected.add(recalled.id));
           input.prompt.text = `${renderProcedureNote(recalled)}\n\n---\n\n${queryText}`;
           await recordEvent(adapter, writer, policy, directory, {
@@ -145,6 +153,23 @@ export default Plugin.define({
         });
       }),
       ctx.tool.hook("execute.after", async (input) => {
+        const pending = pendingBySession.get(input.sessionID);
+        if (pending) {
+          pending.calls++;
+          const edits = ["edit", "write", "patch"].includes(input.tool);
+          if (edits) {
+            // Already editing, so it found the place: the note would cost without saving a search.
+            pendingBySession.delete(input.sessionID);
+          } else if (pending.calls >= MIDRUN_AFTER_CALLS && input.status === "completed" && !(await isPaused(directory))) {
+            pendingBySession.delete(input.sessionID);
+            input.result = withNote(input.result, renderProcedureNote(pending.procedure));
+            injectedBySession.set(input.sessionID, (injectedBySession.get(input.sessionID) ?? new Set()).add(pending.procedure.id));
+            await recordEvent(adapter, writer, policy, directory, {
+              type: "loopmind.recall",
+              properties: { sessionID: input.sessionID, procedureId: pending.procedure.id },
+            });
+          }
+        }
         await recordEvent(adapter, writer, policy, directory, {
           type: "tool.execute.after",
           properties: {

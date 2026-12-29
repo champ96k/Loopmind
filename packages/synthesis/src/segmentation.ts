@@ -69,6 +69,15 @@ export function segmentIntoTaskEpisodes(events: AgentEvent[]): TaskEpisode[] {
   return mergeFollowUps(episodes.filter((episode) => episode.events.length > 0));
 }
 
+// A real follow-up ("now run the tests", "fix that") is short. A full task statement that happens to
+// edit the same files is a new task, and must get its own run and its own memory.
+const MAX_FOLLOW_UP_WORDS = 8;
+
+function isShortPrompt(episode: TaskEpisode): boolean {
+  const text = episodePrompt(episode);
+  return text === undefined || text.split(/\s+/).filter(Boolean).length <= MAX_FOLLOW_UP_WORDS;
+}
+
 function filesTouchedBy(episode: TaskEpisode): Set<string> {
   const files = new Set<string>();
   for (const event of episode.events) {
@@ -101,7 +110,11 @@ function mergeFollowUps(episodes: TaskEpisode[]): TaskEpisode[] {
       previousFiles.size > 0 &&
       // A prompt that was given its own memory was recognized as a task of its own.
       !episode.events.some((e) => e.eventType === "recall") &&
-      [...episodeFiles].every((file) => previousFiles.has(file));
+      isShortPrompt(episode) &&
+      (episodeFiles.size > 0
+        ? [...episodeFiles].every((file) => previousFiles.has(file))
+        : // No file touched: only a shell command (a check run) is "about" the earlier change. "hello" is not.
+          episode.events.some((e) => e.eventType === "tool_call" && e.toolName !== undefined));
 
     if (isFollowUp && previous) {
       previous.events.push(...episode.events);

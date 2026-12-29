@@ -54,7 +54,7 @@ describe("computeRunComparisons", () => {
 });
 
 describe("computeHomeStats", () => {
-  it("counts tool calls and tokens saved only for runs that came out ahead", () => {
+  it("sums the net change for runs that were given a recalled memory", () => {
     const runs = [
       makeRun({
         id: "r1",
@@ -67,6 +67,7 @@ describe("computeHomeStats", () => {
         id: "r2",
         intent: "add a tag field to calculations",
         toolCallCount: 10,
+        recalledProcedureId: "m1",
         tokenUsage: { input: 500, output: 50, reasoning: 0, cacheRead: 0, cacheWrite: 0 },
         createdAt: "2026-01-02T00:00:00.000Z",
       }),
@@ -78,15 +79,16 @@ describe("computeHomeStats", () => {
     expect(stats.runsWithSavings).toBe(1);
   });
 
-  it("does not count a run that used more tool calls than its match as savings", () => {
+  it("subtracts a recalled run that cost more than its match, and ignores runs with no recall", () => {
     const runs = [
       makeRun({ id: "r1", intent: "add a note field to calculations", toolCallCount: 5, createdAt: "2026-01-01T00:00:00.000Z" }),
-      makeRun({ id: "r2", intent: "add a tag field to calculations", toolCallCount: 10, createdAt: "2026-01-02T00:00:00.000Z" }),
+      makeRun({ id: "r2", intent: "add a tag field to calculations", toolCallCount: 10, recalledProcedureId: "m1", createdAt: "2026-01-02T00:00:00.000Z" }),
+      makeRun({ id: "r3", intent: "add a tag field to calculations", toolCallCount: 2, createdAt: "2026-01-03T00:00:00.000Z" }),
     ];
     const comparisons = computeRunComparisons(runs);
     const stats = computeHomeStats(runs, comparisons);
-    expect(stats.toolCallsSaved).toBe(0);
-    expect(stats.runsWithSavings).toBe(0);
+    expect(stats.toolCallsSaved).toBe(-5);
+    expect(stats.runsWithSavings).toBe(1);
   });
 
   it("reports the largest group of similarly-worded runs as the most-repeated intent", () => {

@@ -9,6 +9,7 @@ import { ProcedureStore } from "@loopmind/procedure-store";
 import { syncTraceIntoStore } from "@loopmind/synthesis";
 import { readTrace } from "@loopmind/trace-store";
 import { computeHomeStats, computeRunComparisons } from "./comparisons.js";
+import { computeSavings } from "./savings.js";
 import { deriveDisplaySteps } from "./steps.js";
 import { countStepsUsed, whyThisMemory } from "./memory-usage.js";
 
@@ -85,8 +86,22 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       if (url.pathname === "/api/runs") {
         const runs = store.listRuns(options.projectId, options.repoRoot);
         const comparisons = computeRunComparisons(runs);
-        const withComparisons = runs.map((run) => ({ ...run, comparison: comparisons.get(run.id) ?? {} }));
+        const report = computeSavings(runs, store.listByProject(options.projectId, options.repoRoot));
+        const savings = new Map(report.items.map((item) => [item.runId, item]));
+        const skipped = new Map(report.skipped.map((s) => [s.runId, s.reason]));
+        const withComparisons = runs.map((run) => ({
+          ...run,
+          comparison: comparisons.get(run.id) ?? {},
+          saving: savings.get(run.id) ?? null,
+          savingSkipped: skipped.get(run.id) ?? null,
+        }));
         sendJson(res, 200, withComparisons);
+        return;
+      }
+
+      if (url.pathname === "/api/savings") {
+        const runs = store.listRuns(options.projectId, options.repoRoot);
+        sendJson(res, 200, computeSavings(runs, store.listByProject(options.projectId, options.repoRoot)));
         return;
       }
 

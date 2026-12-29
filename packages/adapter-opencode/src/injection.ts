@@ -38,7 +38,8 @@ export function chooseMemory(store: ProcedureStore, request: MemoryRequest): Pro
     if (inConversation || sources.some((run) => run.sessionId === sessionId)) return true;
 
     const files = procedure.filesTouched;
-    if (files.length > 0 && !files.some((file) => existsSync(resolve(directory, file)))) return true;
+    // A moved or deleted file means the recipe points at code that is no longer there.
+    if (files.some((file) => !existsSync(resolve(directory, file)))) return true;
 
     // The most expensive source run is the one without help from memory.
     const originalCost = Math.max(0, ...sources.map((run) => run.toolCallCount));

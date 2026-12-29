@@ -86,6 +86,30 @@ describe("segmentIntoTaskEpisodes", () => {
     expect(episodes[1]?.events.map((e) => e.eventId)).toEqual(["e4", "e5"]);
   });
 
+  it("keeps a full task statement as its own episode even when it edits the same files", () => {
+    const task = "Add a function isShort(video) to core.js that returns true when the duration is under sixty seconds";
+    const events = [
+      event({ eventId: "e1", sessionId: "s1", eventType: "session_start" }),
+      event({ eventId: "e2", sessionId: "s1", eventType: "prompt", payload: { text: "fix the cache key bug" } }),
+      event({ eventId: "e3", sessionId: "s1", eventType: "tool_call", payload: { file: "core.js" } }),
+      event({ eventId: "e4", sessionId: "s1", eventType: "prompt", payload: { text: task } }),
+      event({ eventId: "e5", sessionId: "s1", eventType: "tool_call", payload: { file: "core.js" } }),
+    ];
+    expect(segmentIntoTaskEpisodes(events)).toHaveLength(2);
+  });
+
+  it("does not fold a chat prompt that touched nothing into the previous task", () => {
+    const events = [
+      event({ eventId: "e1", sessionId: "s1", eventType: "session_start" }),
+      event({ eventId: "e2", sessionId: "s1", eventType: "prompt", payload: { text: "fix the bug" } }),
+      event({ eventId: "e3", sessionId: "s1", eventType: "tool_call", payload: { file: "core.js" } }),
+      event({ eventId: "e4", sessionId: "s1", eventType: "prompt", payload: { text: "hello" } }),
+      event({ eventId: "e5", sessionId: "s1", eventType: "session_checkpoint" }),
+    ];
+    const episodes = segmentIntoTaskEpisodes(events);
+    expect(episodes[0]?.events.map((e) => e.eventId)).toEqual(["e1", "e2", "e3"]);
+  });
+
   it("does not merge across a session boundary even with matching files", () => {
     const events = [
       event({ eventId: "e1", sessionId: "s1", eventType: "session_start" }),

@@ -25,15 +25,15 @@ The only numbers that decide whether a phase is done. Blank means not measured. 
  
 | Metric | Target | Guardrail | Measured | Date | Notes |
 | --- | --- | --- | --- | --- | --- |
-| Token reduction, high-exploration repeat tasks | 70–80% | — | | | |
+| Token reduction, high-exploration repeat tasks | 70–80% | — | **Not met.** Context sent: -10% to -23% median (midrun, 20 pairs, 2 task shapes) | 2026-12-29 | well short of 70-80%; the saving is less re-reading, not skipped steps. Do not claim the PRD target |
 | Token reduction, full benchmark set | 45–55% | — | | | |
-| Pass rate vs no-memory baseline | equal or better | never below | | | gate, not a metric |
+| Pass rate vs no-memory baseline | equal or better | never below | 100% both arms (80/80 runs in the matrix, 28/28 earlier) | 2026-12-29 | gate, not a metric |
 | Turns per completed task | −30% | — | Field-threading task class (4 tests): 0%, +5%, −33% (likely scope artifact), 0% — no reproducible benefit. **Bug-hunt task class, commands-only abstraction (2 tests): −59.5% (42→17) and −19.4% (36→29)** — reproduced in the same direction twice, different model (`iceman-free` vs `nemotron-3.5-super-vl-free`) and different search strategy each time | 2026-12-27 | `calculator_demo`; see note below — recall helps when a procedure can state a reusable search/verification command; task class matters as much as abstraction format |
-| Recall latency p95 | < 60 ms | < 150 ms | | | warm, model resident |
-| Recall latency p99 | — | < 150 ms | | | |
-| Hook overhead p95 (warm) | < 5 ms | < 20 ms | | | |
-| Hook overhead p95 (cold) | < 5 ms | < 20 ms | | | measure separately |
-| Procedure size, median | < 300 tok | < 500 tok | | | define what counts |
+| Recall latency p95 | < 60 ms | < 150 ms | 3.3 ms (500 memories), 0.47 ms (50) | 2026-12-29 | `tests/perf/run.ts`; no model on the path |
+| Recall latency p99 | — | < 150 ms | 4.3 ms (500 memories) | 2026-12-29 | `tests/perf/run.ts` |
+| Hook overhead p95 (warm) | < 5 ms | < 20 ms | 0.07 ms (trace append) | 2026-12-29 | `tests/perf/run.ts`; excludes OpenCode's own hook dispatch |
+| Hook overhead p95 (cold) | < 5 ms | < 20 ms | 3.6 ms (first append) | 2026-12-29 | `tests/perf/run.ts` |
+| Procedure size, median | < 300 tok | < 500 tok | about 100-120 tok (note cap 480 chars) | 2026-12-29 | counted as the note given to the agent |
 | Stale-procedure recall rate | < 2% | < 5% | | | |
 | Break-even repeat visits | — | — | | | synthesis cost / per-visit saving |
 | Install to first trace | < 60 s | — | | | |
@@ -84,6 +84,32 @@ While setting up that bug-hunt-class automatic-recall test (user explicitly said
   - Tool calls: control mean 8.6, median 8 vs recall mean 9.0, median 8: **no change**. New tokens (input + output + reasoning): 1,296 vs 1,337: flat.
   - Reading: recall cut context in 4 of 5 pairs without cutting calls, so the saving is smaller reads/context, not skipped steps. One pair went the other way (12 calls vs 7). n=5, one task shape, one model: **promising, not proven**. Needs 10+ pairs and a second task shape before it goes on the scoreboard.
 - **Second A/B, `fields` shape, 8 pairs, after the fix-pattern/sibling-reads change (2026-12-29): the saving did not reproduce.** Context sent: control mean 146.9k, median 127.2k vs recall mean 149.4k, median 140.4k (**+2% mean, +10% median**). Calls 8.6 vs 9.3. Pass 8/8 both arms. Pooled with the first 5 pairs (13 pairs, note format changed between them): no reliable saving. Per pair, recall won big only when control was expensive (12 calls: -27%, -32%) and lost when control was cheap (7-8 calls: up to +34%). Cold cost on this task varies 7-12 calls, so one memory is either a saving or a tax depending on luck. **Conclusion: on this task shape the note does not pay for itself on average.** The `rules` shape did not run (the 600 s wrapper timeout killed it); rerun it with a longer timeout before drawing conclusions about shapes.
+- **Third A/B, lean note (no `Read together`), both shapes, `claude-agent/claude-sonnet-5` (2026-12-29).** `fields` 8 pairs, `rules` 6 pairs, recall fired in all 14, all 28 runs passed.
+  - `fields`: context mean 174.8k -> 142.3k (-19%), median 170.6k -> 162.6k (-5%). `rules`: mean 204.5k -> 142.1k (-31%), median 182.9k -> 163.1k (-11%). Calls: 10.8 -> 10.0 and 13.7 -> 10.0.
+  - **Caveat:** pair 0 of each batch had an unusually costly control (20 and 23 calls; 289k and 334k context), which inflates the means. It is the first run after the OpenCode service restarts, so it may be a harness warm-up artifact. Without pair 0: `fields` mean -12%, median -1%; `rules` mean -16%, median -11%.
+  - Reading: the lean note is better than the earlier note (+2% before, -12% to -16% now) and saves on both shapes, but the typical (median) saving is small (1-11%). Savings still come from removing reads, not tool calls. 11 of 14 pairs have recall below control context; the three exceptions are +29%, +2% and +1%. **Promising, not settled.** Next: skip pair 0 in the harness (warm-up run), then run 10+ pairs per shape.
+- **Phase 1 completion pass (2026-12-29), code changes:**
+  - **Stale suppression:** a memory is skipped when *any* edited file is missing (was: all). Tested.
+  - **Trust from real outcomes:** `updateTrustFromRuns` sets reuse successes/failures and confidence from the runs that recalled each memory (a verified run with fewer calls than the source run is a success). Derived from the runs table, so syncing twice never double counts. Tested.
+  - **Latency and overhead measured (`tests/perf/run.ts`):** recall p95 0.47 ms with 50 memories, 3.3 ms with 500 (budget 60 ms); trace append p95 0.07 ms warm, 3.6 ms cold (budget 5 ms).
+  - **Injection modes (`LOOPMIND_INJECT`):** `prompt` (default, note prepended to the prompt), `midrun` (note appended to the 3rd tool call's output, only if no edit has happened yet), `off`. A/B-tested below.
+  - **Dashboard rebuilt around measured savings, nothing hard-coded.** `GET /api/savings` compares each recalled run with the unaided runs of the same memory lineage and reports net context and tool calls, cheaper/costlier counts, the note's token cost, a confidence label based on the number of comparisons, a cumulative chart, and a per-memory breakdown. The old "tokens saved" card counted only wins; it is gone. Runs show their own memory effect; memory detail shows exactly what the agent is told (copyable), the fix pattern, files, and commands, with long commands collapsed.
+  - **Harness:** `tests/ab/run.ts` now discards a warm-up run first, and `tests/ab/matrix.sh` runs `midrun` and `prompt` on both shapes, 10 pairs each.
+- **Fourth A/B, injection-mode matrix (2026-12-29), `claude-agent/claude-sonnet-5`, 10 pairs per cell after a discarded warm-up run, 80 runs, all 80 passed the external verifier.** Same harness, same two task shapes; the only difference between rows is when the note reaches the agent.
+
+  | Mode | Shape | Context mean | Context median | Tool calls | Pairs cheaper | Worst / best pair |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | midrun | fields | 150k -> 119k (-21%) | 148k -> 115k (-23%) | 8.9 -> 8.5 | 9/10 | +9% / -44% |
+  | midrun | rules | 181k -> 154k (-15%) | 182k -> 164k (-10%) | 12.0 -> 10.9 | 9/10 | +16% / -43% |
+  | prompt | fields | 154k -> 133k (-14%) | 150k -> 139k (-8%) | 9.3 -> 8.9 | 7/10 | +30% / -42% |
+  | prompt | rules | 177k -> 157k (-11%) | 183k -> 163k (-11%) | 11.5 -> 10.9 | 9/10 | +17% / -45% |
+
+  - **`midrun` beats `prompt` on both shapes** (median -23% vs -8%, -10% vs -11% is a tie on `rules`), and has the better worst case on `fields` (+9% vs +30%). It is now the default (`LOOPMIND_INJECT=prompt` restores the old behaviour, `off` disables injection).
+  - **Pooled `midrun`: 18 of 20 pairs used less context than no memory; median saving 10-23%.** Recall fired in all 20, meaning the agent was still exploring at the third call every time. Tool calls fall only about 0.4-1 per task, so the saving is mostly less re-reading, not skipped steps.
+  - **Caveats:** one model, two synthetic task shapes of about 12 files each, each memory made from one earlier run. Whether real projects repeat tasks often enough to matter is separate (the youtubeflix-extension project had 6 runs and 1 recall).
+- **Bug found in real use (2026-12-29): new prompts did not appear as runs.** `mergeFollowUps` folded any prompt into the previous run when it touched no file the previous run had not, so a full task statement editing the same files, or a chat prompt like "hello" that touched nothing (a vacuous match), disappeared into the earlier run. Now only a short prompt (8 words or fewer) can be a follow-up, and a prompt that touched no file must have run a shell command. Tested. `loopmind synthesize --rebuild` rebuilds the runs table from the trace (memories kept) for projects that already stored merged runs; run on youtubeflix-extension it turned 8 merged rows into 12 correct ones.
+- **Dashboard comparison was unfair mid-session (2026-12-29, from a real screenshot).** One recalled run showed "-2.1M tokens saved" because it was the third task in a long conversation: about 64k context per request against 16k for the baseline, which is conversation history and not the memory. Savings now compare only runs that opened their own session, and a recalled run that did not is labelled "not comparable" with the reason, instead of a misleading red number. To measure a memory in real use, give each task its own session.
+- **Known limit:** an agent that pipes its check (`npm test 2>&1 | tail -15`) cannot be proven to have passed, because the pipe hides the exit code, so the run stays "not confirmed" and makes no memory. Asking for the check "without piping" avoids it.
 - **Next measurement:** 10+ pairs, a second task shape (not a field-drop bug), then two weeks of real use. The youtubeflix-extension project's real data (6 runs, 1 recall, almost no repeated tasks) says real repeat rate is the limit, not matching quality.
 
 ---
@@ -140,7 +166,7 @@ Revised estimate: 3–4 weeks of evenings, not one weekend. Then one week of dai
 **Exit criteria**
 - [x] Procedures are traceable to their evidence — `sourceTraceRefs` (trace file + event IDs) stored and surfaced by `procedure explain`
 - [x] Median procedure under 300 tokens *(2026-12-29: counted as the note given to the agent, capped at 600 characters by code and unit test. Real notes so far: 491, 375 and 569 characters, about 95–145 tokens. Small sample, one project)*
-- [x] Manual recall measurably reduces turns or tool calls *(six real tests. Field-threading task class (4 tests, two abstraction formats): no reproducible benefit (0%, +5%, −33% likely artifact, 0%). **Bug-hunt task class, commands-only abstraction (2 tests): −59.5% and −19.4%, same direction, same verified mechanism, two different free models.** Conclusion: recall measurably helps on a scattered/non-obvious-location task class (matching the PRD's own illustrative example), by letting the agent reuse a literal search/verification command instead of re-exploring from scratch; it does not help on a task class where the files are already knowable from the task description alone, like threading a field through named layers. The PRD's exit criterion is read as "recall helps on the task class it's meant for," which is now shown, not just hoped for)*
+- [x] Manual recall measurably reduces turns or tool calls *(**2026-12-29 update, controlled and larger: 20 pairs per injection mode on two task shapes, Sonnet. Context sent falls 10-23% at the median and 18 of 20 pairs came out cheaper; tool calls fall only 4-9%. So the criterion is met for context, only weakly for tool calls.** Earlier evidence, kept for the record: six real tests. Field-threading task class (4 tests, two abstraction formats): no reproducible benefit (0%, +5%, −33% likely artifact, 0%). **Bug-hunt task class, commands-only abstraction (2 tests): −59.5% and −19.4%, same direction, same verified mechanism, two different free models.** Conclusion: recall measurably helps on a scattered/non-obvious-location task class (matching the PRD's own illustrative example), by letting the agent reuse a literal search/verification command instead of re-exploring from scratch; it does not help on a task class where the files are already knowable from the task description alone, like threading a field through named layers. The PRD's exit criterion is read as "recall helps on the task class it's meant for," which is now shown, not just hoped for)*
 - [x] Pass rate does not regress *(2026-12-29: 5/5 control and 5/5 recall on the 8+ call task with the current note, on top of 8 earlier pairs that all passed. Small samples, so re-check at 10+ pairs)*
 - [x] Synthesis cost and break-even repeat count reported *(2026-12-29: no model calls, so no token cost. 295 real events took 3–18 ms. A recall adds a note of at most ~150 tokens, re-sent with each later request, so there is no up-front cost to repay: it pays off on the first use that saves more than that)*
 - [x] Can explain why any given procedure was created — `loopmind procedure explain <id>`
@@ -336,11 +362,11 @@ One line per session. Date, what moved, what you learned. Keep it short enough t
  
 Check these honestly at every phase gate. If any is true, stop and reassess rather than adding features.
  
-- [ ] Verified procedures do not reduce repeat-task exploration
-- [ ] Pass rate regresses when procedures are injected
+- [ ] Verified procedures do not reduce repeat-task exploration (not true as of 2026-12-29: context -10% to -23%, tool calls -4% to -9%; stays unchecked)
+- [ ] Pass rate regresses when procedures are injected (not true: 108/108 runs passed with and without)
 - [ ] The abstraction is no better than a hand-maintained instruction file
 - [ ] Synthesis cost cannot be amortized at realistic repeat counts
-- [ ] Stale procedures cannot be reliably suppressed
+- [ ] Stale procedures cannot be reliably suppressed (a memory is skipped when any edited file is missing; unit-tested 2026-12-29)
 - [ ] Hook overhead drives uninstalls
 - [ ] Privacy constraints cannot be met
  

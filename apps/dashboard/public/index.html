@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Loopmind</title>
 <link rel="stylesheet" href="/style.css" />
 </head>
@@ -9,7 +10,7 @@
 <header>
   <div class="brand">Loopmind</div>
   <nav>
-    <button class="tab active" data-tab="home">Home</button>
+    <button class="tab active" data-tab="home">Savings</button>
     <button class="tab" data-tab="runs">Runs</button>
     <button class="tab" data-tab="memories">Memories</button>
   </nav>
@@ -18,39 +19,29 @@
 
 <main>
   <section id="home-view" class="view active">
-    <div class="stat-cards">
-      <div class="stat-card">
-        <div class="stat-label">Tasks recorded</div>
-        <div class="stat-value" id="home-tasks">—</div>
-        <div class="stat-sub" id="home-tasks-sub"></div>
+    <div id="savings-hero"></div>
+    <div class="stat-cards" id="savings-cards"></div>
+
+    <div class="panel" id="chart-panel">
+      <div class="panel-head">
+        <h2 class="pane-title">Context saved, run by run</h2>
+        <span class="panel-note" id="chart-note"></span>
       </div>
-      <div class="stat-card">
-        <div class="stat-label">Context sent</div>
-        <div class="stat-value" id="home-context">—</div>
-        <div class="stat-sub">everything sent to the model, including re-read conversation</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label">Tool calls saved</div>
-        <div class="stat-value" id="home-calls-saved">—</div>
-        <div class="stat-sub" id="home-calls-sub"></div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label">Tokens saved</div>
-        <div class="stat-value" id="home-tokens-saved">—</div>
-        <div class="stat-sub" id="home-tokens-sub"></div>
-      </div>
+      <div id="savings-chart"></div>
     </div>
 
     <div class="columns">
       <div class="list-pane">
+        <h2 class="pane-title">Where it saved</h2>
+        <div id="savings-by-memory"></div>
+      </div>
+      <div class="list-pane">
         <h2 class="pane-title">Recent runs</h2>
         <ul id="home-recent-runs"></ul>
       </div>
-      <div class="list-pane">
-        <h2 class="pane-title">Most repeated task</h2>
-        <div id="home-most-repeated"></div>
-      </div>
     </div>
+
+    <p class="fine-print" id="savings-method"></p>
   </section>
 
   <section id="runs-view" class="view">
@@ -70,7 +61,7 @@
         <div class="table-head">
           <span class="col-task">Task</span>
           <span class="col-time">New tokens</span>
-          <span class="col-compare">Against the first run</span>
+          <span class="col-compare">Memory effect</span>
           <span class="col-when">When</span>
         </div>
         <ul id="runs-list"></ul>
@@ -83,7 +74,7 @@
 
   <section id="memories-view" class="view">
     <h1>Memories</h1>
-    <p class="subtitle">The steps your agent saved, one memory per task. Open one to see them.</p>
+    <p class="subtitle">What your agent saved from tasks that passed a check. Open one to see exactly what it is told.</p>
 
     <div class="toolbar">
       <div class="search-box">

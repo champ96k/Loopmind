@@ -100,6 +100,27 @@ function storeProcedure(store: ProcedureStore, next: Procedure, replacedRuns: Ru
   return { id: next.id, isNew: true };
 }
 
+/**
+ * Recomputes every procedure's reuse counts and confidence from the runs that
+ * recalled it. A recall counts as a success when that run was verified and used
+ * fewer tool calls than the run the memory came from; otherwise a failure.
+ * Derived from the runs table each time, so syncing twice never double counts.
+ */
+export function updateTrustFromRuns(store: ProcedureStore, scope: { projectId: string; repoRoot: string }): void {
+  const runs = store.listRuns(scope.projectId, scope.repoRoot);
+  for (const procedure of store.listByProject(scope.projectId, scope.repoRoot)) {
+    const originalCost = Math.max(0, ...runs.filter((r) => r.promotedProcedureId === procedure.id).map((r) => r.toolCallCount));
+    const reuses = runs.filter((r) => r.recalledProcedureId === procedure.id);
+    const successes = reuses.filter((r) => r.verificationStatus === "verified" && r.toolCallCount < originalCost).length;
+    const failures = reuses.length - successes;
+    const prior = procedure.verification.relevanceChecked ? 0.6 : 0.4;
+    const confidence = Math.round(((prior * 2 + successes) / (2 + reuses.length)) * 100) / 100;
+    const { trust } = procedure;
+    if (trust.verifiedReuseSuccesses === successes && trust.verifiedReuseFailures === failures && trust.confidence === confidence) continue;
+    store.setTrust(procedure.id, { ...trust, confidence, verifiedReuseSuccesses: successes, verifiedReuseFailures: failures });
+  }
+}
+
 export interface SyncResult {
   episodeCount: number;
   skippedCount: number;
@@ -218,6 +239,8 @@ export async function syncTraceIntoStore(
     store.insertRun(run);
     existingRuns.push(run);
   }
+
+  updateTrustFromRuns(store, scope);
 
   return {
     episodeCount: episodes.length,

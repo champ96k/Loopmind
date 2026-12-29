@@ -165,6 +165,10 @@ export class ProcedureStore {
     return rows.map(rowToProcedure);
   }
 
+  setTrust(id: string, trust: Procedure["trust"]): void {
+    this.db.prepare("UPDATE procedures SET trust_json = ? WHERE id = ?").run(JSON.stringify(trust), id);
+  }
+
   setLifecycleState(id: string, state: ProcedureLifecycleState): void {
     this.db
       .prepare("UPDATE procedures SET lifecycle_state = ?, updated_at = ? WHERE id = ?")
