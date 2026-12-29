@@ -4,6 +4,7 @@ import { hashIntent, intentTokens, lexicalMatches, procedureText, recallable, ty
 import { cosine, HashingEmbedder, loadOnnxEmbedder, type Embedder } from "./embedder.js";
 
 export { cosine, HashingEmbedder, loadOnnxEmbedder, type Embedder } from "./embedder.js";
+export { chooseMemory, type MemoryRequest } from "./choose.js";
 
 /** Reciprocal rank fusion constant: the usual value, so a first place is worth about twice a fortieth. */
 const RRF_K = 60;

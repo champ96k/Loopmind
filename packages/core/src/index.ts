@@ -1,4 +1,5 @@
 // Shared domain types and utilities used across the engine.
+export { pipefailEnabled, withPipefail } from "./pipefail.js";
 export { buildPreconditions, checkPreconditions, declaredDependencies, patternPrecondition, type PreconditionCheck } from "./preconditions.js";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";

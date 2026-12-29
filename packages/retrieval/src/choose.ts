@@ -1,6 +1,6 @@
 // Decides whether a stored memory is worth adding to a prompt.
 import { checkPreconditions, intentTokens, type Procedure } from "@loopmind/core";
-import { recallHybrid, sharedRetriever, type Retriever } from "@loopmind/retrieval";
+import { recallHybrid, sharedRetriever, type Retriever } from "./index.js";
 import type { ProcedureStore } from "@loopmind/procedure-store";
 
 // Below this the task was already cheap. Controlled tests on tasks needing

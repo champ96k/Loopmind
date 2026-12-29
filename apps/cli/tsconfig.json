@@ -40,6 +40,9 @@
     },
     {
       "path": "../../packages/retrieval"
+    },
+    {
+      "path": "../../packages/adapter-claude-code"
     }
   ]
 }

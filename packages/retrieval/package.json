@@ -11,7 +11,8 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@loopmind/core": "workspace:*"
+    "@loopmind/core": "workspace:*",
+    "@loopmind/procedure-store": "workspace:*"
   },
   "optionalDependencies": {
     "@huggingface/transformers": "^3.0.0"

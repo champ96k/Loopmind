@@ -1,85 +1,22 @@
 // OpenCode plugin entrypoint: wires real OpenCode 2 plugin hooks to normalization, policy, and the trace store.
-import { pipefailEnabled, withPipefail } from "./pipefail.js";
-import { readFile } from "node:fs/promises";
-import { join, relative, resolve } from "node:path";
+import { join } from "node:path";
 import { Plugin } from "@opencode/plugin";
-import { isExcluded, loadPolicy, redactSecretsDeep, type CapturePolicy } from "@loopmind/policy";
+import { loadPolicy } from "@loopmind/policy";
+import { guarded, isPaused, PROCEDURE_DB_FILE, POLICY_FILE, readSemantic, recordEvent as capture, TRACE_DIR } from "@loopmind/capture";
 import { TraceWriter } from "@loopmind/trace-store";
 import { ProcedureStore } from "@loopmind/procedure-store";
-import { renderProcedureNote, type Procedure } from "@loopmind/core";
+import { pipefailEnabled, renderProcedureNote, withPipefail, type Procedure } from "@loopmind/core";
 import { syncTraceIntoStore } from "@loopmind/synthesis";
-import { extractFilePath, OpencodeAdapter } from "./index.js";
+import { OpencodeAdapter } from "./index.js";
 import { shouldCompact } from "./compaction.js";
-import { chooseMemory } from "./injection.js";
-import { sharedRetriever } from "@loopmind/retrieval";
+import { chooseMemory, sharedRetriever } from "@loopmind/retrieval";
 import { injectionMode, MIDRUN_AFTER_CALLS, withNote } from "./midrun.js";
 import { fingerprint, isOverviewPrompt, reportFrom, reportNote, saveReport } from "./overview.js";
 
-const POLICY_FILE = "loopmind.policy.yaml";
-const TRACE_DIR = ".loopmind/traces";
-const PROCEDURE_DB_FILE = ".loopmind/procedures.db";
-const STATE_FILE = ".loopmind/state.json";
+const recordEvent = (adapter: OpencodeAdapter, writer: TraceWriter, policy: Parameters<typeof capture>[2], directory: string, raw: unknown) =>
+  capture(adapter, writer, policy, directory, raw);
 
-/**
- * Loopmind is an add-on to the agent, so nothing it does may break the agent's own request. A hook that throws
- * (a full disk, a locked database, a bug) is ignored and the agent carries on as if Loopmind were not there.
- */
-export function guarded<I>(handler: (input: I) => Promise<void> | void): (input: I) => Promise<void> {
-  return async (input) => {
-    try {
-      await handler(input);
-    } catch {
-      // Intentionally ignored.
-    }
-  };
-}
-
-async function readSemantic(directory: string): Promise<boolean> {
-  try {
-    return (JSON.parse(await readFile(join(directory, STATE_FILE), "utf8")) as { semantic?: boolean }).semantic === true;
-  } catch {
-    return false;
-  }
-}
-
-/** Read per event so `loopmind pause` takes effect in a session that is already running. */
-async function isPaused(directory: string): Promise<boolean> {
-  try {
-    const state = JSON.parse(await readFile(join(directory, STATE_FILE), "utf8")) as { paused?: boolean };
-    return state.paused === true;
-  } catch {
-    return false;
-  }
-}
-
-async function recordEvent(
-  adapter: OpencodeAdapter,
-  writer: TraceWriter,
-  policy: CapturePolicy,
-  directory: string,
-  raw: unknown,
-): Promise<void> {
-  if (await isPaused(directory)) return;
-
-  const withDirectory =
-    typeof raw === "object" && raw !== null ? { ...(raw as Record<string, unknown>), directory } : raw;
-  const event = adapter.normalizeEvent(withDirectory);
-  if (!event) return;
-
-  if (event.eventType === "prompt" && !policy.capture.prompts) return;
-  if (event.eventType === "tool_call" && policy.capture.toolArguments === "none") return;
-  if (event.eventType === "tool_result" && policy.capture.toolOutputs === "none") return;
-
-  const filePath = event.arguments ? extractFilePath(event.arguments) : undefined;
-  if (filePath && isExcluded(relative(directory, resolve(directory, filePath)), policy)) return;
-
-  const sanitized = {
-    ...event,
-    ...(event.arguments ? { arguments: redactSecretsDeep(event.arguments) } : {}),
-    payload: redactSecretsDeep(event.payload),
-  };
-  await writer.append(sanitized);
-}
+export { guarded };
 
 export default Plugin.define({
   id: "loopmind",

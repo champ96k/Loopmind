@@ -1,19 +1,6 @@
 // Mid-run injection: give the agent a memory only if it is still exploring after a few calls.
 
-/**
- * `midrun` (default): the note is appended to the output of the third tool call, and only if no edit has
- *   happened yet, so a task that finds its place quickly never pays for it. In 40 controlled pairs it
- *   used less context than no memory in 18, and less than `prompt` on both task shapes.
- * `prompt`: the note is prepended to the user's prompt, so every matched task pays for it.
- * `off`: recall never injects (used for control runs).
- */
-export function injectionMode(env: NodeJS.ProcessEnv = process.env): "prompt" | "midrun" | "off" {
-  const mode = env.LOOPMIND_INJECT;
-  return mode === "prompt" || mode === "off" ? mode : "midrun";
-}
-
-/** The Nth call after which a still-exploring agent gets the note. */
-export const MIDRUN_AFTER_CALLS = 3;
+export { injectionMode, MIDRUN_AFTER_CALLS } from "@loopmind/capture";
 
 interface Result {
   output?: unknown;

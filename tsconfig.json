@@ -32,6 +32,9 @@
       "path": "./packages/synthesis"
     },
     {
+      "path": "./packages/capture"
+    },
+    {
       "path": "./packages/retrieval"
     },
     {

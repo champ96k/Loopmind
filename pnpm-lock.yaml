@@ -212,6 +212,9 @@ importers:
 
   apps/cli:
     dependencies:
+      '@loopmind/adapter-claude-code':
+        specifier: workspace:*
+        version: link:../../packages/adapter-claude-code
       '@loopmind/adapter-opencode':
         specifier: workspace:*
         version: link:../../packages/adapter-opencode
@@ -287,9 +290,30 @@ importers:
       '@loopmind/adapter-sdk':
         specifier: workspace:*
         version: link:../adapter-sdk
+      '@loopmind/capture':
+        specifier: workspace:*
+        version: link:../capture
+      '@loopmind/core':
+        specifier: workspace:*
+        version: link:../core
       '@loopmind/event-protocol':
         specifier: workspace:*
         version: link:../event-protocol
+      '@loopmind/policy':
+        specifier: workspace:*
+        version: link:../policy
+      '@loopmind/procedure-store':
+        specifier: workspace:*
+        version: link:../procedure-store
+      '@loopmind/retrieval':
+        specifier: workspace:*
+        version: link:../retrieval
+      '@loopmind/synthesis':
+        specifier: workspace:*
+        version: link:../synthesis
+      '@loopmind/trace-store':
+        specifier: workspace:*
+        version: link:../trace-store
 
   packages/adapter-codex:
     dependencies:
@@ -314,6 +338,9 @@ importers:
       '@loopmind/adapter-sdk':
         specifier: workspace:*
         version: link:../adapter-sdk
+      '@loopmind/capture':
+        specifier: workspace:*
+        version: link:../capture
       '@loopmind/core':
         specifier: workspace:*
         version: link:../core
@@ -347,6 +374,21 @@ importers:
       '@loopmind/event-protocol':
         specifier: workspace:*
         version: link:../event-protocol
+
+  packages/capture:
+    dependencies:
+      '@loopmind/adapter-sdk':
+        specifier: workspace:*
+        version: link:../adapter-sdk
+      '@loopmind/event-protocol':
+        specifier: workspace:*
+        version: link:../event-protocol
+      '@loopmind/policy':
+        specifier: workspace:*
+        version: link:../policy
+      '@loopmind/trace-store':
+        specifier: workspace:*
+        version: link:../trace-store
 
   packages/core:
     dependencies:
@@ -386,6 +428,9 @@ importers:
       '@loopmind/core':
         specifier: workspace:*
         version: link:../core
+      '@loopmind/procedure-store':
+        specifier: workspace:*
+        version: link:../procedure-store
     optionalDependencies:
       '@huggingface/transformers':
         specifier: ^3.0.0

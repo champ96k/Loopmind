@@ -6,11 +6,14 @@
   },
   "include": ["src"],
   "references": [
-    {
-      "path": "../../packages/adapter-sdk"
-    },
-    {
-      "path": "../../packages/event-protocol"
-    }
+    { "path": "../../packages/adapter-sdk" },
+    { "path": "../../packages/capture" },
+    { "path": "../../packages/core" },
+    { "path": "../../packages/event-protocol" },
+    { "path": "../../packages/policy" },
+    { "path": "../../packages/procedure-store" },
+    { "path": "../../packages/retrieval" },
+    { "path": "../../packages/synthesis" },
+    { "path": "../../packages/trace-store" }
   ]
 }

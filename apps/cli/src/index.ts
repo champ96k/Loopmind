@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // Loopmind command-line interface.
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { ClaudeCodeAdapter } from "@loopmind/adapter-claude-code";
 import { OpencodeAdapter } from "@loopmind/adapter-opencode";
 import type { AgentAdapter } from "@loopmind/adapter-sdk";
 import type { Procedure } from "@loopmind/core";
@@ -30,7 +32,8 @@ interface State {
 }
 
 function getAdapters(): AgentAdapter[] {
-  return [new OpencodeAdapter()];
+  const hookCommand = `node ${join(dirname(fileURLToPath(import.meta.url)), "hook.js")}`;
+  return [new OpencodeAdapter(), new ClaudeCodeAdapter({ hookCommand })];
 }
 
 async function readState(root: string): Promise<State> {
